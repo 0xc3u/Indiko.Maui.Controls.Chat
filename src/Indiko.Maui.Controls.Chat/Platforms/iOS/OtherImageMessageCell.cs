@@ -1,4 +1,4 @@
-﻿using CoreGraphics;
+using CoreGraphics;
 using Foundation;
 using Indiko.Maui.Controls.Chat.Models;
 using Microsoft.Maui.Platform;
@@ -275,7 +275,7 @@ internal sealed class OtherImageMessageCell : UICollectionViewCell
 
             _timeLabel.Font = UIFont.SystemFontOfSize((nfloat)chatView.MessageTimeFontSize);
             _timeLabel.TextColor = chatView.MessageTimeTextColor.ToPlatform();
-            _timeLabel.Text = message.Timestamp.ToString("HH:mm");
+            _timeLabel.Text = message.Timestamp.ToString(chatView.MessageTimeFormat);
 
             _reactionsStackView.UpdateReactions(message.Reactions, chatView);
 

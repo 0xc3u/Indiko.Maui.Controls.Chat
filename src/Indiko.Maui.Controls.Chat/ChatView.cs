@@ -1,4 +1,4 @@
-﻿using System.Windows.Input;
+using System.Windows.Input;
 using Indiko.Maui.Controls.Chat.Models;
 
 namespace Indiko.Maui.Controls.Chat;
@@ -133,6 +133,13 @@ public class ChatView : View
     {
         get => (double)GetValue(MessageTimeFontSizeProperty);
         set => SetValue(MessageTimeFontSizeProperty, value);
+    }
+
+    public static readonly BindableProperty MessageTimeFormatProperty = BindableProperty.Create(nameof(MessageTimeFormat), typeof(string), typeof(ChatView), "HH:mm");
+    public string MessageTimeFormat
+    {
+        get => (string)GetValue(MessageTimeFormatProperty);
+        set => SetValue(MessageTimeFormatProperty, value);
     }
 
     public static readonly BindableProperty MessageTimeTextColorProperty = BindableProperty.Create(nameof(MessageTimeTextColor), typeof(Color), typeof(ChatView), Colors.LightGray);
