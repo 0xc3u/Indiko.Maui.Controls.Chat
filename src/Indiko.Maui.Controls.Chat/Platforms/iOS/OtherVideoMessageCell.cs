@@ -1,6 +1,3 @@
-using System;
-using AVFoundation;
-using AVKit;
 using CoreGraphics;
 using Foundation;
 using Indiko.Maui.Controls.Chat.Models;
@@ -15,9 +12,8 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
     private ChatView _chatView;
     private ChatMessage _message;
 
-    private AVPlayer _player;
-    private AVPlayerViewController _playerViewController;
-    
+    private VideoBubbleView _videoBubble;
+
     private UIImageView _avatarImageView;
     private UIView _bubbleView;
     private UILabel _timeLabel;
@@ -31,6 +27,13 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
     private NSLayoutConstraint _messageVideoTopConstraint;
     private UILongPressGestureRecognizer _longPressGesture;
 
+    private UILabel _captionLabel;
+    private NSLayoutConstraint _videoBottomToBubble;
+    private NSLayoutConstraint _videoBottomToCaption;
+    private NSLayoutConstraint _captionBottomToBubble;
+
+    private UILabel _senderNameLabel;
+    private NSLayoutConstraint _replyTopConstraint;
 
     public OtherVideoMessageCell(ObjCRuntime.NativeHandle handle) : base(handle)
     {
@@ -39,26 +42,17 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
 
     public override UICollectionViewLayoutAttributes PreferredLayoutAttributesFittingAttributes(UICollectionViewLayoutAttributes layoutAttributes)
     {
-        // Update the layout attributes for auto-sizing
-        SetNeedsLayout();
-        LayoutIfNeeded();
+        return CellSizingHelper.CalculateFittingAttributes(layoutAttributes, ContentView, _message?.MessageId);
+    }
 
-        var widthConstraint = ContentView.WidthAnchor.ConstraintEqualTo(layoutAttributes.Frame.Width);
-        widthConstraint.Active = true;
-
-        // Calculate the size fitting the content
-        var size = ContentView.SystemLayoutSizeFittingSize(UIView.UILayoutFittingCompressedSize);
-        widthConstraint.Active = false;
-
-        var updatedAttributes = layoutAttributes.Copy() as UICollectionViewLayoutAttributes;
-        updatedAttributes.Frame = new CGRect(0, updatedAttributes.Frame.Y, layoutAttributes.Frame.Width, size.Height);
-
-        return updatedAttributes;
+    public override void PrepareForReuse()
+    {
+        base.PrepareForReuse();
+        _videoBubble?.ResetToPoster();
     }
 
     private void SetupLayout()
     {
-        // Avatar setup
         _avatarImageView = new UIImageView
         {
             TranslatesAutoresizingMaskIntoConstraints = false,
@@ -67,7 +61,6 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
         };
         _avatarImageView.Layer.CornerRadius = 20;
 
-        // Chat bubble setup
         _bubbleView = new UIView
         {
             TranslatesAutoresizingMaskIntoConstraints = false,
@@ -76,28 +69,12 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
         };
         _bubbleView.Layer.CornerRadius = 16;
 
-        // Message Video
-        _playerViewController = new AVPlayerViewController();
-        _player = new AVPlayer();
-
-       
-        if (_playerViewController != null && _player !=null)
+        // Inline video bubble: blurred poster + play button, plays on tap (no auto-play).
+        _videoBubble = new VideoBubbleView
         {
-            _playerViewController.Player = _player;
-            _playerViewController.View.Frame = this.Bounds;
+            TranslatesAutoresizingMaskIntoConstraints = false
+        };
 
-            // Add Auto Layout constraints for _videoPlayer.View
-            _playerViewController.View.TranslatesAutoresizingMaskIntoConstraints = false;
-         
-            // Ensure the autoresizing mask is not conflicting with Auto Layout
-            _playerViewController.View.AutoresizingMask = UIViewAutoresizing.None;
-
-            // Force a layout update for the player
-            _playerViewController.View.SetNeedsLayout();
-            _playerViewController.View.LayoutIfNeeded();
-        }
-
-        // Chat reply view setup
         _replyView = new UIView
         {
             TranslatesAutoresizingMaskIntoConstraints = false,
@@ -107,7 +84,7 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
         _replyView.Layer.CornerRadius = 4;
         _replyPreviewTextLabel = new UILabel
         {
-            Lines = 0, // Allows unlimited lines
+            Lines = 0,
             LineBreakMode = UILineBreakMode.WordWrap,
             TranslatesAutoresizingMaskIntoConstraints = false,
             TextAlignment = UITextAlignment.Left,
@@ -123,7 +100,6 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
             TextColor = UIColor.Black
         };
 
-        // Message timestamp
         _timeLabel = new UILabel
         {
             Font = UIFont.SystemFontOfSize(12),
@@ -132,10 +108,8 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
             TextAlignment = UITextAlignment.Left
         };
 
-        _playerViewController.View.SetContentCompressionResistancePriority((float)UILayoutPriority.Required, UILayoutConstraintAxis.Vertical);
         _timeLabel.SetContentHuggingPriority((float)UILayoutPriority.DefaultLow, UILayoutConstraintAxis.Horizontal);
 
-        // Message reaction stack (horizontal Emoji-List)
         _reactionsStackView = new UIStackView
         {
             Axis = UILayoutConstraintAxis.Horizontal,
@@ -145,7 +119,6 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
             TranslatesAutoresizingMaskIntoConstraints = false,
         };
 
-        // delivery state setup
         _deliveryStateImageView = new UIImageView
         {
             TranslatesAutoresizingMaskIntoConstraints = false,
@@ -153,71 +126,103 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
             ClipsToBounds = true
         };
 
-        // add child views into hierarchical order
-        ContentView.AddSubviews(_avatarImageView, _bubbleView, _playerViewController.View, _replyView, _replySenderTextLabel, _replyPreviewTextLabel, _timeLabel, _deliveryStateImageView, _reactionsStackView);
+        // Optional caption shown under the video (from the message's TextContent).
+        _captionLabel = new UILabel
+        {
+            Lines = 0,
+            LineBreakMode = UILineBreakMode.WordWrap,
+            TranslatesAutoresizingMaskIntoConstraints = false,
+            TextAlignment = UITextAlignment.Left
+        };
 
-        // Layout-Constraints
+        // Sender name shown at the top of the bubble for group chats (first of a sender run).
+        _senderNameLabel = new UILabel
+        {
+            Lines = 1,
+            LineBreakMode = UILineBreakMode.TailTruncation,
+            TranslatesAutoresizingMaskIntoConstraints = false,
+            TextAlignment = UITextAlignment.Left
+        };
+
+        ContentView.AddSubviews(_avatarImageView, _bubbleView, _senderNameLabel, _videoBubble, _captionLabel, _replyView, _replySenderTextLabel, _replyPreviewTextLabel, _timeLabel, _deliveryStateImageView, _reactionsStackView);
+
         NSLayoutConstraint.ActivateConstraints(new[]
         {
-            // Avatar
             _avatarImageView.LeadingAnchor.ConstraintEqualTo(ContentView.LeadingAnchor, 10),
             _avatarImageView.TopAnchor.ConstraintEqualTo(ContentView.TopAnchor, 10),
             _avatarImageView.WidthAnchor.ConstraintEqualTo(40),
             _avatarImageView.HeightAnchor.ConstraintEqualTo(40),
 
-            // Chat bubble
             _bubbleView.LeadingAnchor.ConstraintEqualTo(_avatarImageView.TrailingAnchor, 10),
             _bubbleView.TrailingAnchor.ConstraintLessThanOrEqualTo(ContentView.TrailingAnchor, -50),
             _bubbleView.TopAnchor.ConstraintEqualTo(ContentView.TopAnchor, 10),
             _bubbleView.BottomAnchor.ConstraintEqualTo(_reactionsStackView.TopAnchor, -4),
 
-            // Message reply view inside chat bubble
-            _replyView.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10),
+            // Sender name at the top of the bubble (content tops retarget to it when shown)
+            _senderNameLabel.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 8),
+            _senderNameLabel.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
+            _senderNameLabel.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
+
             _replyView.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
             _replyView.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
 
-            // Reply sender text inside reply view
             _replySenderTextLabel.TopAnchor.ConstraintEqualTo(_replyView.TopAnchor, 10),
             _replySenderTextLabel.LeadingAnchor.ConstraintEqualTo(_replyView.LeadingAnchor, 10),
             _replySenderTextLabel.TrailingAnchor.ConstraintEqualTo(_replyView.TrailingAnchor, -10),
 
-            // Reply preview text inside reply view
             _replyPreviewTextLabel.TopAnchor.ConstraintEqualTo(_replySenderTextLabel.BottomAnchor, 4),
             _replyPreviewTextLabel.LeadingAnchor.ConstraintEqualTo(_replyView.LeadingAnchor, 10),
             _replyPreviewTextLabel.TrailingAnchor.ConstraintEqualTo(_replyView.TrailingAnchor, -10),
             _replyPreviewTextLabel.BottomAnchor.ConstraintEqualTo(_replyView.BottomAnchor, -10),
 
-            // Message Image inside chat bubble
-            _messageVideoTopConstraint = _playerViewController.View.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10),
+            // Inline video bubble inside the chat bubble (bottom managed dynamically for the caption)
+            _messageVideoTopConstraint = _videoBubble.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10),
+            _videoBubble.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
+            _videoBubble.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
+            _videoBubble.WidthAnchor.ConstraintEqualTo(240),
+            _videoBubble.HeightAnchor.ConstraintEqualTo(160),
 
-            _playerViewController.View.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10),
-            _playerViewController.View.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
-            _playerViewController.View.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
-           
-            _playerViewController.View.WidthAnchor.ConstraintEqualTo(240),
-            _playerViewController.View.HeightAnchor.ConstraintEqualTo(160),
+            // Caption under the video
+            _captionLabel.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
+            _captionLabel.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
 
-            // Message Emoji-reactions
             _reactionsStackView.TopAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, 4),
             _reactionsStackView.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor),
             _reactionsStackView.LeadingAnchor.ConstraintGreaterThanOrEqualTo(_bubbleView.LeadingAnchor),
-            _reactionsStackView.WidthAnchor.ConstraintLessThanOrEqualTo(_bubbleView.WidthAnchor, 0.5f), // limit width to 50% of the chat bubble width
+            _reactionsStackView.WidthAnchor.ConstraintLessThanOrEqualTo(_bubbleView.WidthAnchor, 0.5f),
 
-            // Message time stamp
             _timeLabel.TopAnchor.ConstraintEqualTo(_reactionsStackView.TopAnchor, 4),
             _timeLabel.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
             _timeLabel.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor, -10),
 
-            // Delivery state icon
             _deliveryStateImageView.CenterYAnchor.ConstraintEqualTo(_timeLabel.CenterYAnchor),
             _deliveryStateImageView.LeadingAnchor.ConstraintEqualTo(_timeLabel.TrailingAnchor, 8),
             _deliveryStateImageView.WidthAnchor.ConstraintEqualTo(16),
             _deliveryStateImageView.HeightAnchor.ConstraintEqualTo(16)
         });
-        
-        // Initialize long press gesture
+
+        // Video bottom is pinned either to the bubble (no caption) or to the caption (with caption).
+        _videoBottomToBubble = _videoBubble.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10);
+        _videoBottomToCaption = _videoBubble.BottomAnchor.ConstraintEqualTo(_captionLabel.TopAnchor, -8);
+        _captionBottomToBubble = _captionLabel.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10);
+        _videoBottomToBubble.Active = true;
+
         _longPressGesture = new UILongPressGestureRecognizer(LongPressHandler);
+        // Default reply top (no sender name) — retargeted in LayoutContentTop.
+        _replyTopConstraint = _replyView.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10);
+        _replyTopConstraint.Active = true;
+
         _bubbleView.AddGestureRecognizer(_longPressGesture);
+
+        // Tap the reply preview to jump to the original message.
+        _replyView.UserInteractionEnabled = true;
+        _replyView.AddGestureRecognizer(new UITapGestureRecognizer(() =>
+        {
+            if (_message?.ReplyToMessage == null)
+                return;
+            _replyView.AnimateFade();
+            _chatView?.NotifyRepliedMessageTapped(_message.ReplyToMessage.MessageId);
+        }));
 
         ContentView.Transform = CoreGraphics.CGAffineTransform.MakeScale(1, -1);
     }
@@ -232,42 +237,67 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
         try
         {
             _chatView = chatView;
+            _message = message;
 
             _bubbleView.BackgroundColor = chatView.OtherMessageBackgroundColor.ToPlatform();
 
             if (message.BinaryContent != null)
             {
                 var tempFile = Path.Combine(FileSystem.Current.CacheDirectory, $"{message.MessageId}.mp4");
-
                 if (!File.Exists(tempFile))
                 {
                     File.WriteAllBytes(tempFile, message.BinaryContent);
                 }
 
-                AVAsset asset = AVAsset.FromUrl(NSUrl.FromFilename(tempFile));
-                if (asset != null && _player!=null && _playerViewController !=null)
-                {
-                    // set asset to player
-                    _player.ReplaceCurrentItemWithPlayerItem(new AVPlayerItem(asset));
-                    _playerViewController.View.AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
-                    _playerViewController.Player.Play();
-
-                    InvokeOnMainThread(() =>
-                    {
-                        _playerViewController.View.Hidden = false;
-                        _playerViewController.View.Frame = Bounds;
-                        _playerViewController.View.SetNeedsLayout();
-                        _playerViewController.View.LayoutIfNeeded();
-                    });
-                }
-                
+                _videoBubble.Hidden = false;
+                _videoBubble.OpenFullScreen = chatView.OpenVideoFullScreen;
+                _videoBubble.Configure(tempFile);
             }
             else
             {
-                _playerViewController.View.Hidden = true;
+                _videoBubble.Hidden = true;
             }
 
-            if (message.IsRepliedMessage && message.ReplyToMessage != null)
+            // Optional caption under the video (from TextContent).
+            if (!string.IsNullOrEmpty(message.TextContent))
+            {
+                _captionLabel.Hidden = false;
+                _captionLabel.Text = message.TextContent;
+                _captionLabel.TextColor = chatView.OtherMessageTextColor.ToPlatform();
+                _captionLabel.Font = UIFont.SystemFontOfSize((nfloat)chatView.MessageFontSize);
+
+                _videoBottomToBubble.Active = false;
+                _videoBottomToCaption.Active = true;
+                _captionBottomToBubble.Active = true;
+            }
+            else
+            {
+                _captionLabel.Hidden = true;
+                _captionLabel.Text = null;
+                _videoBottomToCaption.Active = false;
+                _captionBottomToBubble.Active = false;
+                _videoBottomToBubble.Active = true;
+            }
+
+            var chronoIndex = chatView.Messages.Count - 1 - index;
+            var showName = chatView.ShowSenderName
+                && !string.IsNullOrEmpty(message.SenderName)
+                && MessageGrouping.IsFirstOfSenderRun(chatView.Messages, chronoIndex);
+
+            _senderNameLabel.Hidden = !showName;
+            if (showName)
+            {
+                _senderNameLabel.Text = message.SenderName;
+                _senderNameLabel.TextColor = chatView.SenderNameTextColor.ToPlatform();
+                _senderNameLabel.Font = UIFont.BoldSystemFontOfSize((nfloat)chatView.SenderNameFontSize);
+            }
+            else
+            {
+                _senderNameLabel.Text = null;
+            }
+
+            var hasReply = message.IsRepliedMessage && message.ReplyToMessage != null;
+            if (hasReply)
             {
                 _replyView.BackgroundColor = chatView.ReplyMessageBackgroundColor.ToPlatform();
 
@@ -282,23 +312,15 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
                 _replyView.Hidden = false;
                 _replySenderTextLabel.Hidden = false;
                 _replyPreviewTextLabel.Hidden = false;
-
-                // Update the top constraint of the message label
-                _messageVideoTopConstraint.Active = false;
-                _messageVideoTopConstraint = _playerViewController.View.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10);
-                _messageVideoTopConstraint.Active = true;
             }
             else
             {
                 _replyView.Hidden = true;
                 _replySenderTextLabel.Hidden = true;
                 _replyPreviewTextLabel.Hidden = true;
-
-                // Update the top constraint of the message label
-                _messageVideoTopConstraint.Active = false;
-                _messageVideoTopConstraint = _playerViewController.View.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10);
-                _messageVideoTopConstraint.Active = true;
             }
+
+            LayoutContentTop(showName, hasReply);
 
             _timeLabel.Font = UIFont.SystemFontOfSize((nfloat)chatView.MessageTimeFontSize);
             _timeLabel.TextColor = chatView.MessageTimeTextColor.ToPlatform();
@@ -324,7 +346,6 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
                 }
             }
 
-            // Delivery state
             _deliveryStateImageView.Image = null;
             _deliveryStateImageView.Hidden = true;
 
@@ -357,7 +378,6 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
                 _deliveryStateImageView.Hidden = false;
             }
 
-            // Force layout refresh
             SetNeedsLayout();
             LayoutIfNeeded();
         }
@@ -366,7 +386,31 @@ internal sealed class OtherVideoMessageCell : UICollectionViewCell
             Console.WriteLine($"Error in {nameof(OtherVideoMessageCell)}.{nameof(Update)}: {ex.Message}");
         }
     }
-    
+
+    // Pins the topmost bubble content (reply or video) to the sender name when shown,
+    // otherwise to the bubble top.
+    private void LayoutContentTop(bool showName, bool hasReply)
+    {
+        if (_replyTopConstraint != null) _replyTopConstraint.Active = false;
+        _messageVideoTopConstraint.Active = false;
+
+        var topAnchor = showName ? _senderNameLabel.BottomAnchor : _bubbleView.TopAnchor;
+        var topPad = showName ? (nfloat)2 : (nfloat)10;
+
+        if (hasReply)
+        {
+            _replyTopConstraint = _replyView.TopAnchor.ConstraintEqualTo(topAnchor, topPad);
+            _replyTopConstraint.Active = true;
+            _messageVideoTopConstraint = _videoBubble.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10);
+            _messageVideoTopConstraint.Active = true;
+        }
+        else
+        {
+            _messageVideoTopConstraint = _videoBubble.TopAnchor.ConstraintEqualTo(topAnchor, topPad);
+            _messageVideoTopConstraint.Active = true;
+        }
+    }
+
     private void LongPressHandler(UILongPressGestureRecognizer recognizer)
     {
         if (recognizer.State == UIGestureRecognizerState.Began)

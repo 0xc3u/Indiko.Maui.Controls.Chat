@@ -1,5 +1,7 @@
 using System.Windows.Input;
 using Indiko.Maui.Controls.Chat.Models;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 
 namespace Indiko.Maui.Controls.Chat;
 public class ChatView : View
@@ -227,6 +229,181 @@ public class ChatView : View
         set => SetValue(ScrollToLastMessageProperty, value);
     }
 
+    /// <summary>
+    /// When true (default), tapping a video's play button opens it full screen. Set to false
+    /// to play videos inline inside the chat bubble instead.
+    /// </summary>
+    public static readonly BindableProperty OpenVideoFullScreenProperty = BindableProperty.Create(nameof(OpenVideoFullScreen), typeof(bool), typeof(ChatView), true);
+    public bool OpenVideoFullScreen
+    {
+        get => (bool)GetValue(OpenVideoFullScreenProperty);
+        set => SetValue(OpenVideoFullScreenProperty, value);
+    }
+
+    /// <summary>
+    /// When true (default), tapping an image opens a full-screen viewer with pinch-to-zoom and
+    /// pan. <see cref="MessageTappedCommand"/> still fires. Set to false to handle taps yourself.
+    /// </summary>
+    public static readonly BindableProperty OpenImageFullScreenProperty = BindableProperty.Create(nameof(OpenImageFullScreen), typeof(bool), typeof(ChatView), true);
+    public bool OpenImageFullScreen
+    {
+        get => (bool)GetValue(OpenImageFullScreenProperty);
+        set => SetValue(OpenImageFullScreenProperty, value);
+    }
+
+    /// <summary>
+    /// When true (default), the sender's <see cref="Models.ChatMessage.SenderName"/> is shown
+    /// above incoming bubbles (de-duplicated for consecutive messages from the same sender).
+    /// </summary>
+    public static readonly BindableProperty ShowSenderNameProperty = BindableProperty.Create(nameof(ShowSenderName), typeof(bool), typeof(ChatView), true);
+    public bool ShowSenderName
+    {
+        get => (bool)GetValue(ShowSenderNameProperty);
+        set => SetValue(ShowSenderNameProperty, value);
+    }
+
+    public static readonly BindableProperty SenderNameTextColorProperty = BindableProperty.Create(nameof(SenderNameTextColor), typeof(Color), typeof(ChatView), Colors.MediumPurple);
+    public Color SenderNameTextColor
+    {
+        get => (Color)GetValue(SenderNameTextColorProperty);
+        set => SetValue(SenderNameTextColorProperty, value);
+    }
+
+    public static readonly BindableProperty SenderNameFontSizeProperty = BindableProperty.Create(nameof(SenderNameFontSize), typeof(double), typeof(ChatView), 12d);
+    public double SenderNameFontSize
+    {
+        get => (double)GetValue(SenderNameFontSizeProperty);
+        set => SetValue(SenderNameFontSizeProperty, value);
+    }
+
+    /// <summary>
+    /// When true (default), URLs, phone numbers and email addresses inside text messages are
+    /// detected and rendered as tappable links (opening the browser, dialer or mail app).
+    /// </summary>
+    public static readonly BindableProperty DetectLinksProperty = BindableProperty.Create(nameof(DetectLinks), typeof(bool), typeof(ChatView), true);
+    public bool DetectLinks
+    {
+        get => (bool)GetValue(DetectLinksProperty);
+        set => SetValue(DetectLinksProperty, value);
+    }
+
+    public static readonly BindableProperty LinkTextColorProperty = BindableProperty.Create(nameof(LinkTextColor), typeof(Color), typeof(ChatView), Colors.RoyalBlue);
+    public Color LinkTextColor
+    {
+        get => (Color)GetValue(LinkTextColorProperty);
+        set => SetValue(LinkTextColorProperty, value);
+    }
+
+    /// <summary>
+    /// When true (default), swiping a message bubble to the right triggers a reply. The swipe
+    /// raises the very same event as the context menu's "Reply" item: it invokes
+    /// <see cref="LongPressedCommand"/> with a <see cref="Models.ContextAction"/> whose
+    /// <c>Name</c> is <see cref="SwipeReplyActionName"/> ("reply" by default) and whose
+    /// <c>Message</c> is the swiped <see cref="Models.ChatMessage"/>. Consumers therefore
+    /// implement their reply logic in one place.
+    /// </summary>
+    public static readonly BindableProperty EnableSwipeToReplyProperty = BindableProperty.Create(nameof(EnableSwipeToReply), typeof(bool), typeof(ChatView), true);
+    public bool EnableSwipeToReply
+    {
+        get => (bool)GetValue(EnableSwipeToReplyProperty);
+        set => SetValue(EnableSwipeToReplyProperty, value);
+    }
+
+    /// <summary>
+    /// The <see cref="Models.ContextAction.Name"/> raised through <see cref="LongPressedCommand"/>
+    /// when a bubble is swiped to reply. Defaults to "reply" to match the default "Reply" context
+    /// menu item's <c>Tag</c>; override it if you renamed that tag.
+    /// </summary>
+    public static readonly BindableProperty SwipeReplyActionNameProperty = BindableProperty.Create(nameof(SwipeReplyActionName), typeof(string), typeof(ChatView), "reply");
+    public string SwipeReplyActionName
+    {
+        get => (string)GetValue(SwipeReplyActionNameProperty);
+        set => SetValue(SwipeReplyActionNameProperty, value);
+    }
+
+    // ---- Scroll-to-bottom button (FAB) -------------------------------------------------------
+    // A floating button that appears when the user scrolls away from the newest message; tapping
+    // it jumps back to the bottom. An optional badge shows how many new messages arrived while the
+    // user was scrolled up. Every aspect is styleable through the bindable properties below.
+
+    /// <summary>
+    /// When true (default), a floating "scroll to bottom" button is shown while the user is scrolled
+    /// away from the newest message. Set false to disable the button entirely.
+    /// </summary>
+    public static readonly BindableProperty ShowScrollToBottomButtonProperty = BindableProperty.Create(nameof(ShowScrollToBottomButton), typeof(bool), typeof(ChatView), true);
+    public bool ShowScrollToBottomButton
+    {
+        get => (bool)GetValue(ShowScrollToBottomButtonProperty);
+        set => SetValue(ShowScrollToBottomButtonProperty, value);
+    }
+
+    /// <summary>Background (fill) color of the circular scroll-to-bottom button.</summary>
+    public static readonly BindableProperty ScrollToBottomButtonBackgroundColorProperty = BindableProperty.Create(nameof(ScrollToBottomButtonBackgroundColor), typeof(Color), typeof(ChatView), Colors.White);
+    public Color ScrollToBottomButtonBackgroundColor
+    {
+        get => (Color)GetValue(ScrollToBottomButtonBackgroundColorProperty);
+        set => SetValue(ScrollToBottomButtonBackgroundColorProperty, value);
+    }
+
+    /// <summary>Color of the chevron icon drawn inside the scroll-to-bottom button.</summary>
+    public static readonly BindableProperty ScrollToBottomButtonIconColorProperty = BindableProperty.Create(nameof(ScrollToBottomButtonIconColor), typeof(Color), typeof(ChatView), Colors.Black);
+    public Color ScrollToBottomButtonIconColor
+    {
+        get => (Color)GetValue(ScrollToBottomButtonIconColorProperty);
+        set => SetValue(ScrollToBottomButtonIconColorProperty, value);
+    }
+
+    /// <summary>Diameter (in device-independent units) of the scroll-to-bottom button.</summary>
+    public static readonly BindableProperty ScrollToBottomButtonSizeProperty = BindableProperty.Create(nameof(ScrollToBottomButtonSize), typeof(double), typeof(ChatView), 44d);
+    public double ScrollToBottomButtonSize
+    {
+        get => (double)GetValue(ScrollToBottomButtonSizeProperty);
+        set => SetValue(ScrollToBottomButtonSizeProperty, value);
+    }
+
+    /// <summary>Spacing between the scroll-to-bottom button and the bottom/trailing edges of the chat.</summary>
+    public static readonly BindableProperty ScrollToBottomButtonMarginProperty = BindableProperty.Create(nameof(ScrollToBottomButtonMargin), typeof(double), typeof(ChatView), 16d);
+    public double ScrollToBottomButtonMargin
+    {
+        get => (double)GetValue(ScrollToBottomButtonMarginProperty);
+        set => SetValue(ScrollToBottomButtonMarginProperty, value);
+    }
+
+    /// <summary>
+    /// When true (default), an unread-count badge is shown on the scroll-to-bottom button counting
+    /// messages that arrived while the user was scrolled up. Set false to hide the badge.
+    /// </summary>
+    public static readonly BindableProperty ShowScrollToBottomBadgeProperty = BindableProperty.Create(nameof(ShowScrollToBottomBadge), typeof(bool), typeof(ChatView), true);
+    public bool ShowScrollToBottomBadge
+    {
+        get => (bool)GetValue(ShowScrollToBottomBadgeProperty);
+        set => SetValue(ShowScrollToBottomBadgeProperty, value);
+    }
+
+    /// <summary>Background (fill) color of the unread-count badge.</summary>
+    public static readonly BindableProperty ScrollToBottomBadgeBackgroundColorProperty = BindableProperty.Create(nameof(ScrollToBottomBadgeBackgroundColor), typeof(Color), typeof(ChatView), Colors.Red);
+    public Color ScrollToBottomBadgeBackgroundColor
+    {
+        get => (Color)GetValue(ScrollToBottomBadgeBackgroundColorProperty);
+        set => SetValue(ScrollToBottomBadgeBackgroundColorProperty, value);
+    }
+
+    /// <summary>Text color of the unread-count badge.</summary>
+    public static readonly BindableProperty ScrollToBottomBadgeTextColorProperty = BindableProperty.Create(nameof(ScrollToBottomBadgeTextColor), typeof(Color), typeof(ChatView), Colors.White);
+    public Color ScrollToBottomBadgeTextColor
+    {
+        get => (Color)GetValue(ScrollToBottomBadgeTextColorProperty);
+        set => SetValue(ScrollToBottomBadgeTextColorProperty, value);
+    }
+
+    /// <summary>Font size of the unread-count badge text.</summary>
+    public static readonly BindableProperty ScrollToBottomBadgeFontSizeProperty = BindableProperty.Create(nameof(ScrollToBottomBadgeFontSize), typeof(double), typeof(ChatView), 12d);
+    public double ScrollToBottomBadgeFontSize
+    {
+        get => (double)GetValue(ScrollToBottomBadgeFontSizeProperty);
+        set => SetValue(ScrollToBottomBadgeFontSizeProperty, value);
+    }
+
     public static readonly BindableProperty MessageSpacingProperty = BindableProperty.Create(nameof(MessageSpacing), typeof(int), typeof(ChatView), 32);
     public int MessageSpacing
     {
@@ -274,6 +451,165 @@ public class ChatView : View
     {
         get => (double)GetValue(ReplyMessageFontSizeProperty);
         set => SetValue(ReplyMessageFontSizeProperty, value);
+    }
+
+    // ---- Tap reply-preview → jump to original -----------------------------------------------
+
+    /// <summary>
+    /// When true (default), tapping a message's reply preview scrolls the list to the original
+    /// message it replies to (and briefly highlights it). Set false to keep the list still.
+    /// </summary>
+    public static readonly BindableProperty EnableJumpToRepliedMessageProperty = BindableProperty.Create(nameof(EnableJumpToRepliedMessage), typeof(bool), typeof(ChatView), true);
+    public bool EnableJumpToRepliedMessage
+    {
+        get => (bool)GetValue(EnableJumpToRepliedMessageProperty);
+        set => SetValue(EnableJumpToRepliedMessageProperty, value);
+    }
+
+    /// <summary>
+    /// Raised when a reply preview is tapped, with the original <see cref="Models.ChatMessage"/> it
+    /// refers to (resolved by <c>ReplyToMessage.MessageId</c>). Fires regardless of
+    /// <see cref="EnableJumpToRepliedMessage"/> so consumers can react even when auto-jump is off.
+    /// </summary>
+    public static readonly BindableProperty RepliedMessageTappedCommandProperty = BindableProperty.Create(nameof(RepliedMessageTappedCommand), typeof(ICommand), typeof(ChatView), default(ICommand));
+    public ICommand RepliedMessageTappedCommand
+    {
+        get => (ICommand)GetValue(RepliedMessageTappedCommandProperty);
+        set => SetValue(RepliedMessageTappedCommandProperty, value);
+    }
+
+    /// <summary>
+    /// Color flashed over the original message when the user jumps to it via a reply preview.
+    /// Set to <see cref="Colors.Transparent"/> to disable the highlight.
+    /// </summary>
+    public static readonly BindableProperty RepliedMessageHighlightColorProperty = BindableProperty.Create(nameof(RepliedMessageHighlightColor), typeof(Color), typeof(ChatView), Color.FromRgba(255, 224, 130, 140));
+    public Color RepliedMessageHighlightColor
+    {
+        get => (Color)GetValue(RepliedMessageHighlightColorProperty);
+        set => SetValue(RepliedMessageHighlightColorProperty, value);
+    }
+
+    // Raised for the platform handler to perform the scroll + highlight. Internal so it stays an
+    // implementation detail; consumers use RepliedMessageTappedCommand instead.
+    internal event Action<ChatMessage> RepliedMessageJumpRequested;
+
+    // Called by a message cell when its reply preview is tapped. Resolves the original message,
+    // notifies the consumer command, and (when enabled) asks the handler to jump to it.
+    internal void NotifyRepliedMessageTapped(string repliedMessageId)
+    {
+        if (string.IsNullOrEmpty(repliedMessageId) || Messages == null)
+            return;
+
+        var original = Messages.FirstOrDefault(m => m.MessageId == repliedMessageId);
+        if (original == null)
+            return;
+
+        if (RepliedMessageTappedCommand?.CanExecute(original) == true)
+            RepliedMessageTappedCommand.Execute(original);
+
+        if (EnableJumpToRepliedMessage)
+            RepliedMessageJumpRequested?.Invoke(original);
+    }
+
+    // ---- Link previews (URL unfurl cards) ---------------------------------------------------
+
+    /// <summary>
+    /// When true (default), a text message that carries a <see cref="Models.LinkPreview"/> renders
+    /// an unfurl card (thumbnail + title + description + site) under its text. Set false to hide
+    /// the card. The control never fetches anything — populate <c>ChatMessage.LinkPreview</c> in
+    /// your app.
+    /// </summary>
+    public static readonly BindableProperty EnableLinkPreviewProperty = BindableProperty.Create(nameof(EnableLinkPreview), typeof(bool), typeof(ChatView), true);
+    public bool EnableLinkPreview
+    {
+        get => (bool)GetValue(EnableLinkPreviewProperty);
+        set => SetValue(EnableLinkPreviewProperty, value);
+    }
+
+    /// <summary>Background (fill) color of the link-preview card.</summary>
+    public static readonly BindableProperty LinkPreviewBackgroundColorProperty = BindableProperty.Create(nameof(LinkPreviewBackgroundColor), typeof(Color), typeof(ChatView), Color.FromRgb(0xF2, 0xF2, 0xF2));
+    public Color LinkPreviewBackgroundColor
+    {
+        get => (Color)GetValue(LinkPreviewBackgroundColorProperty);
+        set => SetValue(LinkPreviewBackgroundColorProperty, value);
+    }
+
+    /// <summary>Color of the link-preview title text.</summary>
+    public static readonly BindableProperty LinkPreviewTitleColorProperty = BindableProperty.Create(nameof(LinkPreviewTitleColor), typeof(Color), typeof(ChatView), Colors.Black);
+    public Color LinkPreviewTitleColor
+    {
+        get => (Color)GetValue(LinkPreviewTitleColorProperty);
+        set => SetValue(LinkPreviewTitleColorProperty, value);
+    }
+
+    /// <summary>Font size of the link-preview title text.</summary>
+    public static readonly BindableProperty LinkPreviewTitleFontSizeProperty = BindableProperty.Create(nameof(LinkPreviewTitleFontSize), typeof(double), typeof(ChatView), 14d);
+    public double LinkPreviewTitleFontSize
+    {
+        get => (double)GetValue(LinkPreviewTitleFontSizeProperty);
+        set => SetValue(LinkPreviewTitleFontSizeProperty, value);
+    }
+
+    /// <summary>Color of the link-preview description text.</summary>
+    public static readonly BindableProperty LinkPreviewDescriptionColorProperty = BindableProperty.Create(nameof(LinkPreviewDescriptionColor), typeof(Color), typeof(ChatView), Colors.Gray);
+    public Color LinkPreviewDescriptionColor
+    {
+        get => (Color)GetValue(LinkPreviewDescriptionColorProperty);
+        set => SetValue(LinkPreviewDescriptionColorProperty, value);
+    }
+
+    /// <summary>Font size of the link-preview description text.</summary>
+    public static readonly BindableProperty LinkPreviewDescriptionFontSizeProperty = BindableProperty.Create(nameof(LinkPreviewDescriptionFontSize), typeof(double), typeof(ChatView), 12d);
+    public double LinkPreviewDescriptionFontSize
+    {
+        get => (double)GetValue(LinkPreviewDescriptionFontSizeProperty);
+        set => SetValue(LinkPreviewDescriptionFontSizeProperty, value);
+    }
+
+    /// <summary>Color of the link-preview site/domain label (shown above the title).</summary>
+    public static readonly BindableProperty LinkPreviewSiteNameColorProperty = BindableProperty.Create(nameof(LinkPreviewSiteNameColor), typeof(Color), typeof(ChatView), Colors.RoyalBlue);
+    public Color LinkPreviewSiteNameColor
+    {
+        get => (Color)GetValue(LinkPreviewSiteNameColorProperty);
+        set => SetValue(LinkPreviewSiteNameColorProperty, value);
+    }
+
+    /// <summary>Font size of the link-preview site/domain label.</summary>
+    public static readonly BindableProperty LinkPreviewSiteNameFontSizeProperty = BindableProperty.Create(nameof(LinkPreviewSiteNameFontSize), typeof(double), typeof(ChatView), 11d);
+    public double LinkPreviewSiteNameFontSize
+    {
+        get => (double)GetValue(LinkPreviewSiteNameFontSizeProperty);
+        set => SetValue(LinkPreviewSiteNameFontSizeProperty, value);
+    }
+
+    /// <summary>
+    /// Optional command invoked when a link-preview card is tapped, with the tapped
+    /// <see cref="Models.LinkPreview"/>. When not set, the card opens its <c>Url</c> in the default
+    /// browser; set it to handle the tap yourself.
+    /// </summary>
+    public static readonly BindableProperty LinkPreviewTappedCommandProperty = BindableProperty.Create(nameof(LinkPreviewTappedCommand), typeof(ICommand), typeof(ChatView), default(ICommand));
+    public ICommand LinkPreviewTappedCommand
+    {
+        get => (ICommand)GetValue(LinkPreviewTappedCommandProperty);
+        set => SetValue(LinkPreviewTappedCommandProperty, value);
+    }
+
+    // Called by a text cell when its link-preview card is tapped. Runs the consumer command if set,
+    // otherwise opens the URL in the default browser.
+    internal void NotifyLinkPreviewTapped(LinkPreview preview)
+    {
+        if (preview == null)
+            return;
+
+        if (LinkPreviewTappedCommand != null)
+        {
+            if (LinkPreviewTappedCommand.CanExecute(preview))
+                LinkPreviewTappedCommand.Execute(preview);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(preview.Url) && Uri.TryCreate(preview.Url, UriKind.Absolute, out var uri))
+            _ = Microsoft.Maui.ApplicationModel.Launcher.Default.OpenAsync(uri);
     }
 
     public static readonly BindableProperty LongPressedCommandProperty =

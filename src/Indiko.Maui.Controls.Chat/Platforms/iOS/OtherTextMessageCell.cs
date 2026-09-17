@@ -12,7 +12,7 @@ internal class OtherTextMessageCell : UICollectionViewCell
     private ChatView _chatView;
     private ChatMessage _message;
 
-    private UILabel _messageLabel;
+    private LinkTextView _messageLabel;
     private UIImageView _avatarImageView;
     private UIView _bubbleView;
     private UILabel _timeLabel;
@@ -26,6 +26,14 @@ internal class OtherTextMessageCell : UICollectionViewCell
     private NSLayoutConstraint _messageLabelTopConstraint;
     private UILongPressGestureRecognizer _longPressGesture;
 
+    private UILabel _senderNameLabel;
+    private NSLayoutConstraint _replyTopConstraint;
+
+    private LinkPreviewCardView _linkCard;
+    private NSLayoutConstraint _messageBottomToBubble;
+    private NSLayoutConstraint _messageBottomToCard;
+    private NSLayoutConstraint _cardBottomToBubble;
+
 
     public OtherTextMessageCell(ObjCRuntime.NativeHandle handle) : base(handle)
     {
@@ -34,21 +42,7 @@ internal class OtherTextMessageCell : UICollectionViewCell
 
     public override UICollectionViewLayoutAttributes PreferredLayoutAttributesFittingAttributes(UICollectionViewLayoutAttributes layoutAttributes)
     {
-        // Update the layout attributes for auto-sizing
-        SetNeedsLayout();
-        LayoutIfNeeded();
-
-        var widthConstraint = ContentView.WidthAnchor.ConstraintEqualTo(layoutAttributes.Frame.Width);
-        widthConstraint.Active = true;
-
-        // Calculate the size fitting the content
-        var size = ContentView.SystemLayoutSizeFittingSize(UIView.UILayoutFittingCompressedSize);
-        widthConstraint.Active = false;
-
-        var updatedAttributes = layoutAttributes.Copy() as UICollectionViewLayoutAttributes;
-        updatedAttributes.Frame = new CGRect(0, updatedAttributes.Frame.Y, layoutAttributes.Frame.Width, size.Height);
-
-        return updatedAttributes;
+        return CellSizingHelper.CalculateFittingAttributes(layoutAttributes, ContentView, _message?.MessageId);
     }
 
     private void SetupLayout()
@@ -72,13 +66,10 @@ internal class OtherTextMessageCell : UICollectionViewCell
         _bubbleView.Layer.CornerRadius = 16;
 
         // Message text
-        _messageLabel = new UILabel
+        _messageLabel = new LinkTextView
         {
-            Lines = 0, 
-            LineBreakMode = UILineBreakMode.WordWrap,
             TranslatesAutoresizingMaskIntoConstraints = false,
-            TextAlignment = UITextAlignment.Left,
-            TextColor = UIColor.Black
+            TextAlignment = UITextAlignment.Left
         };
 
         // Chat reply view setup
@@ -137,8 +128,19 @@ internal class OtherTextMessageCell : UICollectionViewCell
             ClipsToBounds = true
         };
 
+        // Sender name shown at the top of the bubble for group chats (first of a sender run).
+        _senderNameLabel = new UILabel
+        {
+            Lines = 1,
+            LineBreakMode = UILineBreakMode.TailTruncation,
+            TranslatesAutoresizingMaskIntoConstraints = false,
+            TextAlignment = UITextAlignment.Left
+        };
+
         // add child views into hierarchical order
-        ContentView.AddSubviews(_avatarImageView, _bubbleView, _messageLabel, _replyView, _replySenderTextLabel, _replyPreviewTextLabel, _timeLabel, _deliveryStateImageView, _reactionsStackView);
+        _linkCard = new LinkPreviewCardView { Hidden = true };
+
+        ContentView.AddSubviews(_avatarImageView, _bubbleView, _senderNameLabel, _messageLabel, _replyView, _replySenderTextLabel, _replyPreviewTextLabel, _linkCard, _timeLabel, _deliveryStateImageView, _reactionsStackView);
 
         // Layout-Constraints
         NSLayoutConstraint.ActivateConstraints(new[]
@@ -155,8 +157,12 @@ internal class OtherTextMessageCell : UICollectionViewCell
             _bubbleView.TopAnchor.ConstraintEqualTo(ContentView.TopAnchor, 10),
             _bubbleView.BottomAnchor.ConstraintEqualTo(_reactionsStackView.TopAnchor, -4),
 
-            // Message reply view inside chat bubble
-            _replyView.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10),
+            // Sender name at the top of the bubble (content tops retarget to it when shown)
+            _senderNameLabel.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 8),
+            _senderNameLabel.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
+            _senderNameLabel.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
+
+            // Message reply view inside chat bubble (top managed dynamically for the sender name)
             _replyView.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
             _replyView.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
 
@@ -174,9 +180,13 @@ internal class OtherTextMessageCell : UICollectionViewCell
             // Message text inside chat bubble
             _messageLabelTopConstraint = _messageLabel.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10),
 
-            _messageLabel.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10),
+            (_messageBottomToBubble = _messageLabel.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10)),
             _messageLabel.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
             _messageLabel.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
+
+            // Link-preview card (leading/trailing fixed; bottom wiring toggled in Update)
+            _linkCard.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
+            _linkCard.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
 
             // Message Emoji-reactions
             _reactionsStackView.TopAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, 4),
@@ -196,11 +206,58 @@ internal class OtherTextMessageCell : UICollectionViewCell
             _deliveryStateImageView.HeightAnchor.ConstraintEqualTo(16)
         });
         
+        // Default reply top (no sender name) — retargeted in LayoutContentTop.
+        _replyTopConstraint = _replyView.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10);
+        _replyTopConstraint.Active = true;
+
+        // Link-preview card bottom wiring — inactive until a preview is shown (see Update).
+        _messageBottomToCard = _linkCard.TopAnchor.ConstraintEqualTo(_messageLabel.BottomAnchor, 8);
+        _cardBottomToBubble = _linkCard.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10);
+        _linkCard.Tapped = () =>
+        {
+            if (_message?.LinkPreview != null)
+                _chatView?.NotifyLinkPreviewTapped(_message.LinkPreview);
+        };
+
         // Initialize long press gesture
         _longPressGesture = new UILongPressGestureRecognizer(LongPressHandler);
         _bubbleView.AddGestureRecognizer(_longPressGesture);
 
+        // Tap the reply preview to jump to the original message.
+        _replyView.UserInteractionEnabled = true;
+        _replyView.AddGestureRecognizer(new UITapGestureRecognizer(() =>
+        {
+            if (_message?.ReplyToMessage == null)
+                return;
+            _replyView.AnimateFade();
+            _chatView?.NotifyRepliedMessageTapped(_message.ReplyToMessage.MessageId);
+        }));
+
         ContentView.Transform = CoreGraphics.CGAffineTransform.MakeScale(1, -1);
+    }
+
+    // Pins the topmost bubble content (reply or message) to the sender name when shown,
+    // otherwise to the bubble top.
+    private void LayoutContentTop(bool showName, bool hasReply)
+    {
+        if (_replyTopConstraint != null) _replyTopConstraint.Active = false;
+        _messageLabelTopConstraint.Active = false;
+
+        var topAnchor = showName ? _senderNameLabel.BottomAnchor : _bubbleView.TopAnchor;
+        var topPad = showName ? (nfloat)2 : (nfloat)10;
+
+        if (hasReply)
+        {
+            _replyTopConstraint = _replyView.TopAnchor.ConstraintEqualTo(topAnchor, topPad);
+            _replyTopConstraint.Active = true;
+            _messageLabelTopConstraint = _messageLabel.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10);
+            _messageLabelTopConstraint.Active = true;
+        }
+        else
+        {
+            _messageLabelTopConstraint = _messageLabel.TopAnchor.ConstraintEqualTo(topAnchor, topPad);
+            _messageLabelTopConstraint.Active = true;
+        }
     }
 
     public void Update(int index, ChatMessage message, ChatView chatView, IMauiContext mauiContext)
@@ -226,11 +283,33 @@ internal class OtherTextMessageCell : UICollectionViewCell
 
             _bubbleView.BackgroundColor = chatView.OtherMessageBackgroundColor.ToPlatform();
 
-            _messageLabel.Font = UIFont.SystemFontOfSize((nfloat)chatView.MessageFontSize);
-            _messageLabel.TextColor = chatView.OtherMessageTextColor.ToPlatform();
-            _messageLabel.Text = message.TextContent;
+            _messageLabel.SetMessage(
+                message.TextContent,
+                UIFont.SystemFontOfSize((nfloat)chatView.MessageFontSize),
+                chatView.OtherMessageTextColor.ToPlatform(),
+                chatView.LinkTextColor.ToPlatform(),
+                chatView.DetectLinks);
 
-            if (message.IsRepliedMessage && message.ReplyToMessage != null)
+            // Sender name (group chats): shown for the first message of a sender run.
+            var chronoIndex = chatView.Messages.Count - 1 - index;
+            var showName = chatView.ShowSenderName
+                && !string.IsNullOrEmpty(message.SenderName)
+                && MessageGrouping.IsFirstOfSenderRun(chatView.Messages, chronoIndex);
+
+            _senderNameLabel.Hidden = !showName;
+            if (showName)
+            {
+                _senderNameLabel.Text = message.SenderName;
+                _senderNameLabel.TextColor = chatView.SenderNameTextColor.ToPlatform();
+                _senderNameLabel.Font = UIFont.BoldSystemFontOfSize((nfloat)chatView.SenderNameFontSize);
+            }
+            else
+            {
+                _senderNameLabel.Text = null;
+            }
+
+            var hasReply = message.IsRepliedMessage && message.ReplyToMessage != null;
+            if (hasReply)
             {
                 _replyView.BackgroundColor = chatView.ReplyMessageBackgroundColor.ToPlatform();
 
@@ -245,22 +324,31 @@ internal class OtherTextMessageCell : UICollectionViewCell
                 _replyView.Hidden = false;
                 _replySenderTextLabel.Hidden = false;
                 _replyPreviewTextLabel.Hidden = false;
-
-                // Update the top constraint of the message label
-                _messageLabelTopConstraint.Active = false;
-                _messageLabelTopConstraint = _messageLabel.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10);
-                _messageLabelTopConstraint.Active = true;
             }
             else
             {
                 _replyView.Hidden = true;
                 _replySenderTextLabel.Hidden = true;
                 _replyPreviewTextLabel.Hidden = true;
+            }
 
-                // Update the top constraint of the message label
-                _messageLabelTopConstraint.Active = false;
-                _messageLabelTopConstraint = _messageLabel.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10);
-                _messageLabelTopConstraint.Active = true;
+            LayoutContentTop(showName, hasReply);
+
+            // Link-preview card sits between the message text and the bubble bottom when present.
+            if (chatView.EnableLinkPreview && message.LinkPreview != null)
+            {
+                _linkCard.Configure(message.LinkPreview, chatView);
+                _linkCard.Hidden = false;
+                _messageBottomToBubble.Active = false;
+                _messageBottomToCard.Active = true;
+                _cardBottomToBubble.Active = true;
+            }
+            else
+            {
+                _linkCard.Hidden = true;
+                _messageBottomToCard.Active = false;
+                _cardBottomToBubble.Active = false;
+                _messageBottomToBubble.Active = true;
             }
 
             _timeLabel.Font = UIFont.SystemFontOfSize((nfloat)chatView.MessageTimeFontSize);

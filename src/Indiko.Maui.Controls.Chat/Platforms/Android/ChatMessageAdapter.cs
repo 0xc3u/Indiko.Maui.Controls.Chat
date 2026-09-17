@@ -10,6 +10,7 @@ using Microsoft.Maui.Platform;
 using aIO = Java.IO;
 using ANet = Android.Net;
 using AViews = Android.Views;
+using ImageButton = Android.Widget.ImageButton;
 using Color = Microsoft.Maui.Graphics.Color;
 using Paint = Android.Graphics.Paint;
 using Rect = Android.Graphics.Rect;
@@ -165,6 +166,20 @@ public class ChatMessageAdapter : RecyclerView.Adapter
         };
         frameLayout.AddView(linearLayout);
 
+        // Sender name (group chats), shown at the top of incoming bubbles for the first of a run.
+        var senderNameTextView = new TextView(_context)
+        {
+            Id = AViews.View.GenerateViewId(),
+            TextSize = (float)VirtualView.SenderNameFontSize,
+            Typeface = Typeface.DefaultBold,
+            Visibility = ViewStates.Gone
+        };
+        senderNameTextView.SetTextColor(VirtualView.SenderNameTextColor.ToPlatform());
+        senderNameTextView.SetPadding(32, 12, 32, 0);
+        linearLayout.AddView(senderNameTextView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent,
+            ViewGroup.LayoutParams.WrapContent));
+
         // Reply summary container
         var replySummaryFrame = new LinearLayout(_context)
         {
@@ -202,9 +217,27 @@ public class ChatMessageAdapter : RecyclerView.Adapter
             Visibility = ViewStates.Gone
         };
         textView.SetPadding(32, 16, 32, 16); // Padding inside the bubble
+        if (VirtualView.DetectLinks)
+        {
+            // Make URLs / emails / phone numbers tappable.
+            textView.AutoLinkMask = global::Android.Text.Util.MatchOptions.WebUrls | global::Android.Text.Util.MatchOptions.EmailAddresses | global::Android.Text.Util.MatchOptions.PhoneNumbers;
+            textView.SetLinkTextColor(VirtualView.LinkTextColor.ToPlatform());
+        }
         linearLayout.AddView(textView, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent,
             ViewGroup.LayoutParams.WrapContent));
+
+        // Link-preview card shown under the text when the message carries a LinkPreview.
+        var linkPreviewCard = new LinkPreviewCardView(_context)
+        {
+            Id = AViews.View.GenerateViewId(),
+            Visibility = ViewStates.Gone
+        };
+        var linkCardParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent,
+            ViewGroup.LayoutParams.WrapContent);
+        linkCardParams.SetMargins(24, 8, 24, 16);
+        linearLayout.AddView(linkPreviewCard, linkCardParams);
 
         // Message ImageView (for image messages)
         var imageView = new ImageView(_context)
@@ -229,9 +262,94 @@ public class ChatMessageAdapter : RecyclerView.Adapter
             Id = AViews.View.GenerateViewId()
         };
 
+        // Native media controls (play/pause + seek bar) shown when the user taps the video.
+        var mediaController = new MediaController(_context);
+        mediaController.SetAnchorView(videoView);
+        videoView.SetMediaController(mediaController);
+
         // Add the VideoView to the container
         videoContainer.AddView(videoView);
+
+        // Poster (first frame, blurred) shown over the VideoView until the user taps play.
+        var videoPoster = new ImageView(_context)
+        {
+            Id = AViews.View.GenerateViewId()
+        };
+        videoPoster.SetScaleType(ImageView.ScaleType.CenterCrop);
+        videoPoster.SetBackgroundColor(global::Android.Graphics.Color.Black);
+        videoContainer.AddView(videoPoster, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent,
+            ViewGroup.LayoutParams.MatchParent));
+
+        // Central play button overlay.
+        var videoPlayButton = new ImageButton(_context)
+        {
+            Id = AViews.View.GenerateViewId()
+        };
+        videoPlayButton.SetImageResource(global::Android.Resource.Drawable.IcMediaPlay);
+        videoPlayButton.SetColorFilter(global::Android.Graphics.Color.White);
+        videoPlayButton.SetBackgroundColor(global::Android.Graphics.Color.Argb(90, 0, 0, 0));
+        var playButtonSize = PixelExtensions.DpToPx(56, _context);
+        videoContainer.AddView(videoPlayButton, new FrameLayout.LayoutParams(playButtonSize, playButtonSize)
+        {
+            Gravity = GravityFlags.Center
+        });
+
         linearLayout.AddView(videoContainer, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent,
+            ViewGroup.LayoutParams.WrapContent));
+
+        // Audio (voice-note) row: play/pause, waveform, duration
+        var audioContainer = new LinearLayout(_context)
+        {
+            Id = AViews.View.GenerateViewId(),
+            Orientation = Orientation.Horizontal,
+            Visibility = ViewStates.Gone
+        };
+        audioContainer.SetGravity(GravityFlags.CenterVertical);
+        audioContainer.SetPadding(24, 16, 24, 16);
+
+        var audioPlayButton = new ImageButton(_context)
+        {
+            Id = AViews.View.GenerateViewId()
+        };
+        audioPlayButton.SetBackgroundColor(global::Android.Graphics.Color.Transparent);
+        var playSize = PixelExtensions.DpToPx(40, _context);
+        audioContainer.AddView(audioPlayButton, new LinearLayout.LayoutParams(playSize, playSize));
+
+        var audioWaveform = new WaveformView(_context)
+        {
+            Id = AViews.View.GenerateViewId()
+        };
+        var waveformParams = new LinearLayout.LayoutParams(0, PixelExtensions.DpToPx(32, _context), 1f)
+        {
+            LeftMargin = PixelExtensions.DpToPx(8, _context)
+        };
+        audioContainer.AddView(audioWaveform, waveformParams);
+
+        var audioDurationTextView = new TextView(_context)
+        {
+            Id = AViews.View.GenerateViewId(),
+            TextSize = 11f
+        };
+        audioDurationTextView.SetPadding(PixelExtensions.DpToPx(8, _context), 0, 0, 0);
+        audioContainer.AddView(audioDurationTextView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent,
+            ViewGroup.LayoutParams.WrapContent));
+
+        linearLayout.AddView(audioContainer, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent,
+            ViewGroup.LayoutParams.WrapContent));
+
+        // Caption shown under image/video media (from the message's TextContent).
+        var captionTextView = new TextView(_context)
+        {
+            Id = AViews.View.GenerateViewId(),
+            TextSize = (float)MessageFontSize,
+            Visibility = ViewStates.Gone
+        };
+        captionTextView.SetPadding(32, 8, 32, 16);
+        linearLayout.AddView(captionTextView, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent,
             ViewGroup.LayoutParams.WrapContent));
 
@@ -325,7 +443,8 @@ public class ChatMessageAdapter : RecyclerView.Adapter
         constraintSet.ApplyTo(constraintLayout);
 
         return new ChatMessageViewHolder(constraintLayout, dateTextView, textView, imageView, videoContainer, videoView, timestampTextView, frameLayout,
-            newMessagesSeparatorTextView, avatarView, reactionContainer, deliveryStatusIcon, replySummaryFrame, replyPreviewTextView, replySenderTextView, systemTextView);
+            newMessagesSeparatorTextView, avatarView, reactionContainer, deliveryStatusIcon, replySummaryFrame, replyPreviewTextView, replySenderTextView, systemTextView,
+            audioContainer, audioPlayButton, audioWaveform, audioDurationTextView, videoPoster, videoPlayButton, captionTextView, senderNameTextView, linkPreviewCard);
     }
 
 
@@ -395,6 +514,10 @@ public class ChatMessageAdapter : RecyclerView.Adapter
 
             bool isSystemMessage = false;
             chatHolder.DateTextView.Visibility = ViewStates.Gone; // group by date set Visibility Gone at first place
+            chatHolder.AudioContainer.Visibility = ViewStates.Gone; // hidden unless this is an audio message
+            chatHolder.CaptionTextView.Visibility = ViewStates.Gone; // shown only for captioned image/video
+            chatHolder.SenderNameTextView.Visibility = ViewStates.Gone; // shown only for first-of-run incoming
+            chatHolder.LinkPreviewCard.Visibility = ViewStates.Gone; // shown only for text messages with a LinkPreview
 
             // Set message type handling
             if (message.MessageType == MessageType.Text)
@@ -406,6 +529,12 @@ public class ChatMessageAdapter : RecyclerView.Adapter
                 chatHolder.TextView.Visibility = ViewStates.Visible;
                 chatHolder.TextView.Text = message.TextContent;
                 chatHolder.TextView.SetTextColor(message.IsOwnMessage ? OwnMessageTextColor.ToPlatform() : OtherMessageTextColor.ToPlatform());
+
+                if (VirtualView.EnableLinkPreview && message.HasLinkPreview)
+                {
+                    chatHolder.LinkPreviewCard.Configure(message.LinkPreview, VirtualView);
+                    chatHolder.LinkPreviewCard.Visibility = ViewStates.Visible;
+                }
             }
             else if (message.MessageType == MessageType.Image)
             {
@@ -420,6 +549,11 @@ public class ChatMessageAdapter : RecyclerView.Adapter
                     // Decode the bitmap and get its dimensions
                     var bitmap = BitmapFactory.DecodeByteArray(message.BinaryContent, 0, message.BinaryContent.Length);
                     chatHolder.ImageView.SetImageBitmap(bitmap);
+
+                    // Tap the image to open the full-screen zoomable viewer.
+                    chatHolder.SetImageViewerData(bitmap, VirtualView.OpenImageFullScreen);
+
+                    SetCaption(chatHolder, message);
 
                     // Calculate the dimensions for the image bubble
                     var imageDisplayMetrics = _context.Resources.DisplayMetrics;
@@ -448,7 +582,6 @@ public class ChatMessageAdapter : RecyclerView.Adapter
                     chatHolder.TextView.Visibility = ViewStates.Gone;
                     chatHolder.ImageView.Visibility = ViewStates.Gone;
                     chatHolder.VideoContainer.Visibility = ViewStates.Visible;
-                    chatHolder.VideoView.Visibility = ViewStates.Visible;
                     chatHolder.SystemMessageTextView.Visibility = ViewStates.Gone;
 
                     // Define the file path based on MessageId
@@ -463,10 +596,9 @@ public class ChatMessageAdapter : RecyclerView.Adapter
                         }
                     }
 
-                    // Set the VideoView to play the temporary video file
+                    // Set the VideoView source (playback starts only when the user taps play).
                     var videoUri = ANet.Uri.FromFile(tempFile);
                     chatHolder.VideoView.SetVideoURI(videoUri);
-                    chatHolder.VideoView.RequestFocus();
 
                     // Calculate dimensions for the video bubble
                     var videodisplayMetrics = _context.Resources.DisplayMetrics;
@@ -480,8 +612,14 @@ public class ChatMessageAdapter : RecyclerView.Adapter
                     // Set padding on the container for consistent styling
                     chatHolder.VideoContainer.SetPadding(32, 16, 32, 16);
 
-                    // Start playback when the video is ready
-                    chatHolder.VideoView.Start();
+                    // Show a blurred first-frame poster + play button; tap to start playback
+                    // (full screen by default, or inline when OpenVideoFullScreen is false).
+                    chatHolder.SetupVideoPoster(
+                        ExtractVideoPoster(tempFile.AbsolutePath),
+                        VirtualView.OpenVideoFullScreen,
+                        tempFile.AbsolutePath);
+
+                    SetCaption(chatHolder, message);
                 }
                 else
                 {
@@ -490,6 +628,36 @@ public class ChatMessageAdapter : RecyclerView.Adapter
                     chatHolder.VideoContainer.Visibility = ViewStates.Gone;
                     chatHolder.VideoView.Visibility = ViewStates.Gone;
                 }
+            }
+            else if (message.MessageType == MessageType.Audio)
+            {
+                chatHolder.TextView.Visibility = ViewStates.Gone;
+                chatHolder.ImageView.Visibility = ViewStates.Gone;
+                chatHolder.VideoContainer.Visibility = ViewStates.Gone;
+                chatHolder.VideoView.Visibility = ViewStates.Gone;
+                chatHolder.SystemMessageTextView.Visibility = ViewStates.Gone;
+                chatHolder.AudioContainer.Visibility = ViewStates.Visible;
+
+                var audioForeground = (message.IsOwnMessage ? OwnMessageTextColor : OtherMessageTextColor).ToPlatform();
+                chatHolder.AudioWaveform.SetColors(
+                    WithAlpha(audioForeground, message.IsOwnMessage ? 0.4f : 0.3f),
+                    audioForeground);
+                chatHolder.AudioWaveform.SetSamples(message.AudioWaveform ?? AudioWaveformHelper.GenerateFallback(message.MessageId));
+                chatHolder.AudioDurationTextView.SetTextColor(WithAlpha(audioForeground, 0.85f));
+
+                string audioFile = null;
+                if (message.BinaryContent != null)
+                {
+                    var tempFile = new aIO.File(_context.CacheDir, $"{message.MessageId}.audio");
+                    if (!tempFile.Exists())
+                    {
+                        using var fs = new FileStream(tempFile.AbsolutePath, FileMode.Create, FileAccess.Write);
+                        fs.Write(message.BinaryContent, 0, message.BinaryContent.Length);
+                    }
+                    audioFile = tempFile.AbsolutePath;
+                }
+
+                chatHolder.VoicePlayer.Configure(audioFile, message.AudioDuration, audioForeground);
             }
             else if (message.MessageType == MessageType.Date)
             {
@@ -634,7 +802,22 @@ public class ChatMessageAdapter : RecyclerView.Adapter
 
                 chatHolder.DeliveryStatusIcon.Visibility = (message.MessageType == MessageType.Date || message.MessageType == MessageType.System) ? ViewStates.Gone : ViewStates.Visible;
                 chatHolder.TimestampTextView.Visibility = (message.MessageType == MessageType.Date || message.MessageType == MessageType.System) ? ViewStates.Gone : ViewStates.Visible;
-                chatHolder.TimestampTextView.Text = message.Timestamp.ToString(MessageTimeFormat);
+                chatHolder.TimestampTextView.Text = message.Timestamp.ToString("HH:mm");
+
+                // Sender name (group chats): first message of a sender run on incoming bubbles.
+                var showSenderName = VirtualView.ShowSenderName
+                    && !message.IsOwnMessage
+                    && !string.IsNullOrEmpty(message.SenderName)
+                    && MessageGrouping.IsFirstOfSenderRun(_messages, position);
+                if (showSenderName)
+                {
+                    chatHolder.SenderNameTextView.Text = message.SenderName;
+                    chatHolder.SenderNameTextView.Visibility = ViewStates.Visible;
+                }
+                else
+                {
+                    chatHolder.SenderNameTextView.Visibility = ViewStates.Gone;
+                }
             }
 
             var constraintSet = new ConstraintSet();
@@ -689,6 +872,37 @@ public class ChatMessageAdapter : RecyclerView.Adapter
         }
     }
 
+
+    private static global::Android.Graphics.Color WithAlpha(global::Android.Graphics.Color color, float alpha)
+        => global::Android.Graphics.Color.Argb((int)(alpha * 255), color.R, color.G, color.B);
+
+    private void SetCaption(ChatMessageViewHolder holder, ChatMessage message)
+    {
+        if (!string.IsNullOrEmpty(message.TextContent))
+        {
+            holder.CaptionTextView.Text = message.TextContent;
+            holder.CaptionTextView.SetTextColor((message.IsOwnMessage ? OwnMessageTextColor : OtherMessageTextColor).ToPlatform());
+            holder.CaptionTextView.Visibility = ViewStates.Visible;
+        }
+        else
+        {
+            holder.CaptionTextView.Visibility = ViewStates.Gone;
+        }
+    }
+
+    private static global::Android.Graphics.Bitmap ExtractVideoPoster(string filePath)
+    {
+        try
+        {
+            using var retriever = new global::Android.Media.MediaMetadataRetriever();
+            retriever.SetDataSource(filePath);
+            return retriever.GetFrameAtTime(0); // first frame
+        }
+        catch
+        {
+            return null; // no poster — the dark scrim + play button still indicate a video
+        }
+    }
 
     private void SetImageSourceToImageView(ImageSource imageSource, ImageView imageView)
     {

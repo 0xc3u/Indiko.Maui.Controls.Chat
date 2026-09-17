@@ -10,6 +10,9 @@ public class ChatViewDelegate : UICollectionViewDelegateFlowLayout
     private readonly IMauiContext _mauiContext;
     private readonly ChatViewFlowLayout _flowLayout;
 
+    // Invoked on every scroll so the handler can update the scroll-to-bottom button.
+    public Action<UIScrollView> ScrollChanged;
+
     public ChatViewDelegate(ChatView virtualView, IMauiContext mauiContext, ChatViewFlowLayout chatViewFlowLayout)
     {
         _virtualView = virtualView;
@@ -18,12 +21,9 @@ public class ChatViewDelegate : UICollectionViewDelegateFlowLayout
     }
 
 
-    public override CGSize GetSizeForItem(UICollectionView collectionView, UICollectionViewLayout layout, NSIndexPath indexPath)
-    {
-        var width = collectionView.Bounds.Width - _flowLayout.SectionInset.Left - _flowLayout.SectionInset.Right;
-        nfloat estimatedHeight = 80; // chat bubble's average height
-        return new CGSize(width, estimatedHeight);
-    }
+    // Self-sizing is handled by each cell via PreferredLayoutAttributesFittingAttributes.
+    // Returning UICollectionViewFlowLayout.AutomaticSize here defers to the cells,
+    // which is required now that EstimatedItemSize is non-zero in the flow layout.
 
     public override void Scrolled(UIScrollView scrollView)
     {
@@ -39,6 +39,8 @@ public class ChatViewDelegate : UICollectionViewDelegateFlowLayout
             {
                 _virtualView.ScrolledCommand.Execute(args);
             }
+
+            ScrollChanged?.Invoke(scrollView);
 
             // With the inverted UICollectionView, contentOffset.Y = 0 is the visual bottom
             // (newest messages) and contentOffset.Y = max is the visual top (oldest messages).

@@ -9,6 +9,17 @@
              BackgroundColor="White"
              Title="ChatView Sample">
 
+    <ContentPage.ToolbarItems>
+        <!-- Simulates an incoming ("other") message so the receive-while-scrolled-up
+             behaviour can be exercised without a backend. -->
+        <ToolbarItem Text="Receive" Command="{Binding SimulateIncomingCommand}" />
+        <!-- Posts an own + incoming voice note to exercise the audio cells. -->
+        <ToolbarItem Text="Voice" Command="{Binding SendVoiceNoteCommand}" />
+        <!-- Posts captioned images to exercise media captions. -->
+        <ToolbarItem Text="ImgCap" Command="{Binding SendCaptionedImageCommand}" />
+        <!-- Posts a text message with a link-preview card. -->
+        <ToolbarItem Text="Link" Command="{Binding SendLinkPreviewCommand}" />
+    </ContentPage.ToolbarItems>
 
     <Grid RowDefinitions="*, 2, Auto">
 
@@ -31,6 +42,8 @@
             EmojiReactionTextColor="{StaticResource Primary}"
             ReplyMessageBackgroundColor="{StaticResource Tertiary}"
             ReplyMessageTextColor="{StaticResource White}"
+            EnableJumpToRepliedMessage="True"
+            RepliedMessageHighlightColor="#80FFD54F"
             LoadMoreMessagesCommand="{Binding LoadOlderMessagesCommand}"
             ScrolledCommand="{Binding ScrolledCommand}"
             AvatarTappedCommand="{Binding AvatarTappedCommand}"
@@ -39,9 +52,18 @@
             SendIcon="send.png"
             DeliveredIcon="check.png"
             ReadIcon="read.png"
-            ScrollToFirstNewMessage="True"
+            ScrollToFirstNewMessage="False"
+            ScrollToLastMessage="True"
             ShowNewMessagesSeperator="True"
             ScrolledToLastMessageCommand="{Binding ScrolledToLastMessageCommand}"
+            ShowScrollToBottomButton="True"
+            ScrollToBottomButtonBackgroundColor="{StaticResource Primary}"
+            ScrollToBottomButtonIconColor="{StaticResource White}"
+            ScrollToBottomButtonSize="46"
+            ShowScrollToBottomBadge="True"
+            ScrollToBottomBadgeBackgroundColor="{StaticResource Tertiary}"
+            ScrollToBottomBadgeTextColor="{StaticResource White}"
+            ScrollToBottomBadgeFontSize="11"
             SystemMessageBackgroundColor="{StaticResource Yellow300Accent}"
             SystemMessageTextColor="{StaticResource Tertiary}"
             SystemMessageFontSize="14"
@@ -54,55 +76,33 @@
 
         <Rectangle Grid.Row="1" BackgroundColor="{StaticResource Tertiary}" MinimumHeightRequest="2"></Rectangle>
 
-        <Grid Grid.Row="2" RowDefinitions="Auto,Auto" ColumnDefinitions="*, 80" Padding="10,10,10,10" BackgroundColor="{StaticResource White}">
-
-
-            <HorizontalStackLayout Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Spacing="5" IsVisible="{Binding SelectedMedia, Converter={StaticResource IsNotNullConverter}}">
-
-                <Image Aspect="AspectFill"
-                  Source="{Binding SelectedMedia, Converter={StaticResource ByteArrayToImageSourceConverter}}" 
-                  IsVisible="{Binding SelectedMedia, Converter={StaticResource IsNotNullConverter}}"
-                  WidthRequest="48" HeightRequest="48" Margin="5">
-                    <Image.GestureRecognizers>
-                        <TapGestureRecognizer Command="{Binding ClearMediaCommand}"></TapGestureRecognizer>
-                    </Image.GestureRecognizers>
-                </Image>
-            </HorizontalStackLayout>
-
-            <Editor Grid.Row="1" Grid.Column="0" x:Name="messageEntry" 
-                AutoSize="TextChanges"
-                Placeholder="Type a message..." HorizontalOptions="Fill" Text="{Binding NewMessage}"
-                TextColor="{StaticResource Tertiary}"
-                PlaceholderColor="{StaticResource Tertiary}" VerticalOptions="Center"/>
-
-            <HorizontalStackLayout Grid.Row="1" Grid.Column="1" Spacing="5" VerticalOptions="Center">
-
-                <ImageButton MinimumHeightRequest="36" MinimumWidthRequest="36" Aspect="Center" CornerRadius="8" BorderWidth="1"
-                    BorderColor="{StaticResource Tertiary}"
-                    HorizontalOptions="End" VerticalOptions="Center"
-                    Command="{Binding PickMediaCommand}">
-                    <ImageButton.Source>
-                        <FontImageSource Glyph="{x:Static utils:FontAwesome.Paperclip}" Size="18" 
-                              FontFamily="{x:Static utils:FontAwesome.FONTNAME}" Color="{StaticResource Tertiary}"></FontImageSource>
-                    </ImageButton.Source>
-                </ImageButton>
-
-                <ImageButton  MinimumHeightRequest="36" MinimumWidthRequest="36"
-                    Aspect="Center"
-                    CornerRadius="8"
-                    BorderWidth="1"
-                    BorderColor="{StaticResource Tertiary}"
-                    HorizontalOptions="End" VerticalOptions="Center"
-                    Command="{Binding SendMessageCommand}">
-                    <ImageButton.Source>
-                        <FontImageSource Glyph="{x:Static utils:FontAwesome.Paperplane}" Size="18" FontFamily="{x:Static utils:FontAwesome.FONTNAME}" Color="{StaticResource Tertiary}"></FontImageSource>
-                    </ImageButton.Source>
-                </ImageButton>
-            </HorizontalStackLayout>
-
-          
-
-        </Grid>
+        <!-- Optional built-in composer. Input-only: it raises SendCommand with a ChatComposeResult;
+             the view model builds + persists the ChatMessage. ReplyingTo two-way binds so the swipe /
+             context-menu "Reply" flow populates the composer's reply banner. -->
+        <idk:ChatInputView Grid.Row="2"
+            BackgroundColor="{StaticResource White}"
+            Placeholder="Type a message..."
+            AccentColor="{StaticResource Primary}"
+            TextColor="{StaticResource Tertiary}"
+            EntryBackgroundColor="{StaticResource Secondary}"
+            ReplyBarBackgroundColor="{StaticResource Secondary}"
+            ReplyBarTextColor="{StaticResource Tertiary}"
+            EnableAttachments="True"
+            EnableVoiceRecording="True"
+            EnableEmojiPicker="True"
+            InputFontSize="16"
+            IconFontSize="18"
+            ReplyingTo="{Binding ReplyingTo, Mode=TwoWay}"
+            EditingMessage="{Binding EditingMessage, Mode=TwoWay}"
+            SendCommand="{Binding SendComposedCommand}">
+            <!-- Custom icons (optional) — falls back to built-in glyphs when not set. -->
+            <idk:ChatInputView.SendIcon>
+                <FontImageSource Glyph="{x:Static utils:FontAwesome.Paperplane}" FontFamily="{x:Static utils:FontAwesome.FONTNAME}" Color="{StaticResource Primary}" Size="20" />
+            </idk:ChatInputView.SendIcon>
+            <idk:ChatInputView.AttachIcon>
+                <FontImageSource Glyph="{x:Static utils:FontAwesome.Paperclip}" FontFamily="{x:Static utils:FontAwesome.FONTNAME}" Color="{StaticResource Primary}" Size="20" />
+            </idk:ChatInputView.AttachIcon>
+        </idk:ChatInputView>
     </Grid>
 
 

@@ -1,4 +1,3 @@
-using System;
 using AVFoundation;
 using CoreGraphics;
 using Foundation;
@@ -14,8 +13,10 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
     private ChatView _chatView;
     private ChatMessage _message;
 
-    private AVAudioPlayer _audioPlayer;
     private UIButton _playButton;
+    private WaveformView _waveform;
+    private UILabel _audioDurationLabel;
+    private VoiceNotePlayer _voicePlayer;
 
     private UIImageView _avatarImageView;
     private UIView _bubbleView;
@@ -30,6 +31,9 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
     private NSLayoutConstraint _messageAudioTopConstraint;
     private UILongPressGestureRecognizer _longPressGesture;
 
+    private UILabel _senderNameLabel;
+    private NSLayoutConstraint _replyTopConstraint;
+
     public OtherAudioMessageCell(ObjCRuntime.NativeHandle handle) : base(handle)
     {
         SetupLayout();
@@ -37,21 +41,13 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
 
     public override UICollectionViewLayoutAttributes PreferredLayoutAttributesFittingAttributes(UICollectionViewLayoutAttributes layoutAttributes)
     {
-        // Update the layout attributes for auto-sizing
-        SetNeedsLayout();
-        LayoutIfNeeded();
+        return CellSizingHelper.CalculateFittingAttributes(layoutAttributes, ContentView, _message?.MessageId);
+    }
 
-        var widthConstraint = ContentView.WidthAnchor.ConstraintEqualTo(layoutAttributes.Frame.Width);
-        widthConstraint.Active = true;
-
-        // Calculate the size fitting the content
-        var size = ContentView.SystemLayoutSizeFittingSize(UIView.UILayoutFittingCompressedSize);
-        widthConstraint.Active = false;
-
-        var updatedAttributes = layoutAttributes.Copy() as UICollectionViewLayoutAttributes;
-        updatedAttributes.Frame = new CGRect(0, updatedAttributes.Frame.Y, layoutAttributes.Frame.Width, size.Height);
-
-        return updatedAttributes;
+    public override void PrepareForReuse()
+    {
+        base.PrepareForReuse();
+        _voicePlayer?.Stop();
     }
 
     private void SetupLayout()
@@ -74,16 +70,27 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
         };
         _bubbleView.Layer.CornerRadius = 16;
 
-        // Play button for audio
+        // Voice-note controls: circular play/pause, seekable waveform, duration label.
         _playButton = new UIButton(UIButtonType.System)
         {
             TranslatesAutoresizingMaskIntoConstraints = false,
-            BackgroundColor = UIColor.LightGray,
             ClipsToBounds = true
         };
-        _playButton.SetTitle("Play", UIControlState.Normal);
-        _playButton.Layer.CornerRadius = 8;
-        _playButton.TouchUpInside += (sender, e) => PlayAudio();
+        _playButton.Layer.CornerRadius = 20;
+
+        _waveform = new WaveformView
+        {
+            TranslatesAutoresizingMaskIntoConstraints = false
+        };
+
+        _audioDurationLabel = new UILabel
+        {
+            Font = UIFont.SystemFontOfSize(11),
+            TranslatesAutoresizingMaskIntoConstraints = false,
+            TextAlignment = UITextAlignment.Left
+        };
+
+        _voicePlayer = new VoiceNotePlayer(_playButton, _waveform, _audioDurationLabel);
 
         // Chat reply view setup
         _replyView = new UIView
@@ -95,7 +102,7 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
         _replyView.Layer.CornerRadius = 4;
         _replyPreviewTextLabel = new UILabel
         {
-            Lines = 0, // Allows unlimited lines
+            Lines = 0,
             LineBreakMode = UILineBreakMode.WordWrap,
             TranslatesAutoresizingMaskIntoConstraints = false,
             TextAlignment = UITextAlignment.Left,
@@ -120,7 +127,6 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
             TextAlignment = UITextAlignment.Left
         };
 
-        _playButton.SetContentCompressionResistancePriority((float)UILayoutPriority.Required, UILayoutConstraintAxis.Vertical);
         _timeLabel.SetContentHuggingPriority((float)UILayoutPriority.DefaultLow, UILayoutConstraintAxis.Horizontal);
 
         // Message reaction stack (horizontal Emoji-List)
@@ -142,7 +148,16 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
         };
 
         // add child views into hierarchical order
-        ContentView.AddSubviews(_avatarImageView, _bubbleView, _playButton, _replyView, _replySenderTextLabel, _replyPreviewTextLabel, _timeLabel, _deliveryStateImageView, _reactionsStackView);
+        // Sender name shown at the top of the bubble for group chats (first of a sender run).
+        _senderNameLabel = new UILabel
+        {
+            Lines = 1,
+            LineBreakMode = UILineBreakMode.TailTruncation,
+            TranslatesAutoresizingMaskIntoConstraints = false,
+            TextAlignment = UITextAlignment.Left
+        };
+
+        ContentView.AddSubviews(_avatarImageView, _bubbleView, _senderNameLabel, _playButton, _waveform, _audioDurationLabel, _replyView, _replySenderTextLabel, _replyPreviewTextLabel, _timeLabel, _deliveryStateImageView, _reactionsStackView);
 
         // Layout-Constraints
         NSLayoutConstraint.ActivateConstraints(new[]
@@ -160,7 +175,11 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
             _bubbleView.BottomAnchor.ConstraintEqualTo(_reactionsStackView.TopAnchor, -4),
 
             // Message reply view inside chat bubble
-            _replyView.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10),
+            // Sender name at the top of the bubble (content tops retarget to it when shown)
+            _senderNameLabel.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 8),
+            _senderNameLabel.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
+            _senderNameLabel.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
+
             _replyView.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
             _replyView.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
 
@@ -175,21 +194,29 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
             _replyPreviewTextLabel.TrailingAnchor.ConstraintEqualTo(_replyView.TrailingAnchor, -10),
             _replyPreviewTextLabel.BottomAnchor.ConstraintEqualTo(_replyView.BottomAnchor, -10),
 
-            // Play button inside chat bubble
-            _messageAudioTopConstraint = _playButton.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10),
-
-            _playButton.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10),
+            // Play/pause button inside chat bubble
+            _messageAudioTopConstraint = _playButton.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10),
             _playButton.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
-            _playButton.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
-
-            _playButton.WidthAnchor.ConstraintEqualTo(100),
+            _playButton.WidthAnchor.ConstraintEqualTo(40),
             _playButton.HeightAnchor.ConstraintEqualTo(40),
+
+            // Waveform fills the rest of the row, vertically centred on the button
+            _waveform.LeadingAnchor.ConstraintEqualTo(_playButton.TrailingAnchor, 10),
+            _waveform.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
+            _waveform.CenterYAnchor.ConstraintEqualTo(_playButton.CenterYAnchor),
+            _waveform.HeightAnchor.ConstraintEqualTo(32),
+            _waveform.WidthAnchor.ConstraintGreaterThanOrEqualTo(150),
+
+            // Duration under the waveform
+            _audioDurationLabel.TopAnchor.ConstraintEqualTo(_playButton.BottomAnchor, 4),
+            _audioDurationLabel.LeadingAnchor.ConstraintEqualTo(_playButton.TrailingAnchor, 10),
+            _audioDurationLabel.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10),
 
             // Message Emoji-reactions
             _reactionsStackView.TopAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, 4),
             _reactionsStackView.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor),
             _reactionsStackView.LeadingAnchor.ConstraintGreaterThanOrEqualTo(_bubbleView.LeadingAnchor),
-            _reactionsStackView.WidthAnchor.ConstraintLessThanOrEqualTo(_bubbleView.WidthAnchor, 0.5f), // limit width to 50% of the chat bubble width
+            _reactionsStackView.WidthAnchor.ConstraintLessThanOrEqualTo(_bubbleView.WidthAnchor, 0.5f),
 
             // Message time stamp
             _timeLabel.TopAnchor.ConstraintEqualTo(_reactionsStackView.TopAnchor, 4),
@@ -202,10 +229,24 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
             _deliveryStateImageView.WidthAnchor.ConstraintEqualTo(16),
             _deliveryStateImageView.HeightAnchor.ConstraintEqualTo(16)
         });
-        
+
         // Initialize long press gesture
         _longPressGesture = new UILongPressGestureRecognizer(LongPressHandler);
+        // Default reply top (no sender name) — retargeted in LayoutContentTop.
+        _replyTopConstraint = _replyView.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10);
+        _replyTopConstraint.Active = true;
+
         _bubbleView.AddGestureRecognizer(_longPressGesture);
+
+        // Tap the reply preview to jump to the original message.
+        _replyView.UserInteractionEnabled = true;
+        _replyView.AddGestureRecognizer(new UITapGestureRecognizer(() =>
+        {
+            if (_message?.ReplyToMessage == null)
+                return;
+            _replyView.AnimateFade();
+            _chatView?.NotifyRepliedMessageTapped(_message.ReplyToMessage.MessageId);
+        }));
 
         ContentView.Transform = CoreGraphics.CGAffineTransform.MakeScale(1, -1);
     }
@@ -220,26 +261,63 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
         try
         {
             _chatView = chatView;
+            _message = message;
+
+            _avatarImageView.AddWeakTapGestureRecognizerWithCommand(_message, _chatView.AvatarTappedCommand);
+            _avatarImageView.UserInteractionEnabled = true;
+
+            // No bubble-wide tap command for voice notes: the play button and waveform are
+            // interactive, and a parent tap gesture would swallow their touches.
+            _bubbleView.UserInteractionEnabled = true;
+
+            _reactionsStackView.AddWeakTapGestureRecognizerWithCommand(_message, _chatView.EmojiReactionTappedCommand);
+            _reactionsStackView.UserInteractionEnabled = true;
 
             _bubbleView.BackgroundColor = chatView.OtherMessageBackgroundColor.ToPlatform();
 
+            // Voice-note: theme colours derived from the bubble's text colour.
+            var foreground = chatView.OtherMessageTextColor.ToPlatform();
+            _playButton.BackgroundColor = foreground.ColorWithAlpha(0.15f);
+
+            string audioFile = null;
             if (message.BinaryContent != null)
             {
-                var tempFile = Path.Combine(FileSystem.Current.CacheDirectory, $"{message.MessageId}.mp3");
-
-                if (!File.Exists(tempFile))
+                audioFile = Path.Combine(FileSystem.Current.CacheDirectory, $"{message.MessageId}.audio");
+                if (!File.Exists(audioFile))
                 {
-                    File.WriteAllBytes(tempFile, message.BinaryContent);
+                    File.WriteAllBytes(audioFile, message.BinaryContent);
                 }
+            }
 
-                _audioPlayer = AVAudioPlayer.FromUrl(NSUrl.FromFilename(tempFile));
+            var samples = message.AudioWaveform ?? AudioWaveformHelper.GenerateFallback(message.MessageId);
+            _voicePlayer.Configure(
+                audioFile,
+                message.AudioDuration,
+                samples,
+                barColor: foreground.ColorWithAlpha(0.3f),
+                progressColor: foreground,
+                iconColor: foreground,
+                textColor: foreground.ColorWithAlpha(0.85f));
+
+            var chronoIndex = chatView.Messages.Count - 1 - index;
+            var showName = chatView.ShowSenderName
+                && !string.IsNullOrEmpty(message.SenderName)
+                && MessageGrouping.IsFirstOfSenderRun(chatView.Messages, chronoIndex);
+
+            _senderNameLabel.Hidden = !showName;
+            if (showName)
+            {
+                _senderNameLabel.Text = message.SenderName;
+                _senderNameLabel.TextColor = chatView.SenderNameTextColor.ToPlatform();
+                _senderNameLabel.Font = UIFont.BoldSystemFontOfSize((nfloat)chatView.SenderNameFontSize);
             }
             else
             {
-                _playButton.Hidden = true;
+                _senderNameLabel.Text = null;
             }
 
-            if (message.IsRepliedMessage && message.ReplyToMessage != null)
+            var hasReply = message.IsRepliedMessage && message.ReplyToMessage != null;
+            if (hasReply)
             {
                 _replyView.BackgroundColor = chatView.ReplyMessageBackgroundColor.ToPlatform();
 
@@ -254,23 +332,15 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
                 _replyView.Hidden = false;
                 _replySenderTextLabel.Hidden = false;
                 _replyPreviewTextLabel.Hidden = false;
-
-                // Update the top constraint of the message label
-                _messageAudioTopConstraint.Active = false;
-                _messageAudioTopConstraint = _playButton.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10);
-                _messageAudioTopConstraint.Active = true;
             }
             else
             {
                 _replyView.Hidden = true;
                 _replySenderTextLabel.Hidden = true;
                 _replyPreviewTextLabel.Hidden = true;
-
-                // Update the top constraint of the message label
-                _messageAudioTopConstraint.Active = false;
-                _messageAudioTopConstraint = _playButton.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10);
-                _messageAudioTopConstraint.Active = true;
             }
+
+            LayoutContentTop(showName, hasReply);
 
             _timeLabel.Font = UIFont.SystemFontOfSize((nfloat)chatView.MessageTimeFontSize);
             _timeLabel.TextColor = chatView.MessageTimeTextColor.ToPlatform();
@@ -339,14 +409,30 @@ internal sealed class OtherAudioMessageCell : UICollectionViewCell
         }
     }
 
-    private void PlayAudio()
+    // Pins the topmost bubble content (reply or play button) to the sender name when shown,
+    // otherwise to the bubble top.
+    private void LayoutContentTop(bool showName, bool hasReply)
     {
-        if (_audioPlayer != null)
+        if (_replyTopConstraint != null) _replyTopConstraint.Active = false;
+        _messageAudioTopConstraint.Active = false;
+
+        var topAnchor = showName ? _senderNameLabel.BottomAnchor : _bubbleView.TopAnchor;
+        var topPad = showName ? (nfloat)2 : (nfloat)10;
+
+        if (hasReply)
         {
-            _audioPlayer.Play();
+            _replyTopConstraint = _replyView.TopAnchor.ConstraintEqualTo(topAnchor, topPad);
+            _replyTopConstraint.Active = true;
+            _messageAudioTopConstraint = _playButton.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10);
+            _messageAudioTopConstraint.Active = true;
+        }
+        else
+        {
+            _messageAudioTopConstraint = _playButton.TopAnchor.ConstraintEqualTo(topAnchor, topPad);
+            _messageAudioTopConstraint.Active = true;
         }
     }
-    
+
     private void LongPressHandler(UILongPressGestureRecognizer recognizer)
     {
         if (recognizer.State == UIGestureRecognizerState.Began)

@@ -23,7 +23,16 @@ internal class OwnImageMessageCell : UICollectionViewCell
     private UILabel _replyPreviewTextLabel;
     private UILabel _replySenderTextLabel;
     private NSLayoutConstraint _messageImagelTopConstraint;
+    private NSLayoutConstraint _imageAspectConstraint;
     private UILongPressGestureRecognizer _longPressGesture;
+
+    private UILabel _captionLabel;
+    private NSLayoutConstraint _imageBottomToBubble;
+    private NSLayoutConstraint _imageBottomToCaption;
+    private NSLayoutConstraint _captionBottomToBubble;
+
+    // Cap the displayed image height so a tall photo can't blow up the bubble.
+    private const float MaxImageHeight = 280f;
 
 
     public OwnImageMessageCell(ObjCRuntime.NativeHandle handle) : base(handle)
@@ -33,21 +42,7 @@ internal class OwnImageMessageCell : UICollectionViewCell
 
     public override UICollectionViewLayoutAttributes PreferredLayoutAttributesFittingAttributes(UICollectionViewLayoutAttributes layoutAttributes)
     {
-        // Update the layout attributes for auto-sizing
-        SetNeedsLayout();
-        LayoutIfNeeded();
-
-        var widthConstraint = ContentView.WidthAnchor.ConstraintEqualTo(layoutAttributes.Frame.Width);
-        widthConstraint.Active = true;
-
-        // Calculate the size fitting the content
-        var size = ContentView.SystemLayoutSizeFittingSize(UIView.UILayoutFittingCompressedSize);
-        widthConstraint.Active = false;
-
-        var updatedAttributes = layoutAttributes.Copy() as UICollectionViewLayoutAttributes;
-        updatedAttributes.Frame = new CGRect(0, updatedAttributes.Frame.Y, layoutAttributes.Frame.Width, size.Height);
-
-        return updatedAttributes;
+        return CellSizingHelper.CalculateFittingAttributes(layoutAttributes, ContentView, _message?.MessageId);
     }
 
 
@@ -96,6 +91,10 @@ internal class OwnImageMessageCell : UICollectionViewCell
             ContentMode = UIViewContentMode.ScaleAspectFit,
             ClipsToBounds = true
         };
+        // The image's intrinsic (raw pixel) size must not drive the bubble height —
+        // a per-image aspect-ratio constraint and the max-height cap do that instead.
+        _imageView.SetContentCompressionResistancePriority((float)UILayoutPriority.DefaultLow, UILayoutConstraintAxis.Vertical);
+        _imageView.SetContentHuggingPriority((float)UILayoutPriority.DefaultLow, UILayoutConstraintAxis.Vertical);
 
         // Message timestamp
         _timeLabel = new UILabel
@@ -124,8 +123,17 @@ internal class OwnImageMessageCell : UICollectionViewCell
             ClipsToBounds = true
         };
 
+        // Optional caption shown under the image (from the message's TextContent).
+        _captionLabel = new UILabel
+        {
+            Lines = 0,
+            LineBreakMode = UILineBreakMode.WordWrap,
+            TranslatesAutoresizingMaskIntoConstraints = false,
+            TextAlignment = UITextAlignment.Left
+        };
+
         // add child views into hierarchical order
-        ContentView.AddSubviews(_bubbleView, _imageView, _replyView, _replySenderTextLabel, _replyPreviewTextLabel, _timeLabel, _deliveryStateImageView, _reactionsStackView);
+        ContentView.AddSubviews(_bubbleView, _imageView, _captionLabel, _replyView, _replySenderTextLabel, _replyPreviewTextLabel, _timeLabel, _deliveryStateImageView, _reactionsStackView);
 
         // Layout-Constraints
         NSLayoutConstraint.ActivateConstraints(new[]
@@ -152,14 +160,17 @@ internal class OwnImageMessageCell : UICollectionViewCell
             _replyPreviewTextLabel.TrailingAnchor.ConstraintEqualTo(_replyView.TrailingAnchor, -10),
             _replyPreviewTextLabel.BottomAnchor.ConstraintEqualTo(_replyView.BottomAnchor, -10),
 
-            // Message Image inside chat bubble
+            // Message Image inside chat bubble (bottom managed dynamically for the caption)
             _messageImagelTopConstraint = _imageView.TopAnchor.ConstraintEqualTo(_replyView.BottomAnchor, 10),
-            _imageView.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10),
             _imageView.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
             _imageView.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
-            //_imageView.WidthAnchor.ConstraintEqualTo(_imageView.HeightAnchor, multiplier: 16.0f / 9.0f), // Aspect ratio constraint for 16:9
+            _imageView.HeightAnchor.ConstraintLessThanOrEqualTo(MaxImageHeight),
 
-         
+            // Caption under the image
+            _captionLabel.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor, 10),
+            _captionLabel.TrailingAnchor.ConstraintEqualTo(_bubbleView.TrailingAnchor, -10),
+
+
             // Message Emoji-reactions
             _reactionsStackView.TopAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, 4),
             _reactionsStackView.LeadingAnchor.ConstraintEqualTo(_bubbleView.LeadingAnchor),
@@ -180,11 +191,39 @@ internal class OwnImageMessageCell : UICollectionViewCell
 
         });
         
+        // Image bottom is pinned either to the bubble (no caption) or to the caption (with caption).
+        _imageBottomToBubble = _imageView.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10);
+        _imageBottomToCaption = _imageView.BottomAnchor.ConstraintEqualTo(_captionLabel.TopAnchor, -8);
+        _captionBottomToBubble = _captionLabel.BottomAnchor.ConstraintEqualTo(_bubbleView.BottomAnchor, -10);
+        _imageBottomToBubble.Active = true;
+
         // Initialize long press gesture
         _longPressGesture = new UILongPressGestureRecognizer(LongPressHandler);
         _bubbleView.AddGestureRecognizer(_longPressGesture);
 
+        // Tap the reply preview to jump to the original message.
+        _replyView.UserInteractionEnabled = true;
+        _replyView.AddGestureRecognizer(new UITapGestureRecognizer(() =>
+        {
+            if (_message?.ReplyToMessage == null)
+                return;
+            _replyView.AnimateFade();
+            _chatView?.NotifyRepliedMessageTapped(_message.ReplyToMessage.MessageId);
+        }));
+
+        // Tap the image to open the full-screen zoomable viewer.
+        _imageView.UserInteractionEnabled = true;
+        _imageView.AddGestureRecognizer(new UITapGestureRecognizer(OnImageTapped));
+
         ContentView.Transform = CoreGraphics.CGAffineTransform.MakeScale(1, -1);
+    }
+
+    private void OnImageTapped()
+    {
+        if (_chatView?.OpenImageFullScreen == true && _imageView.Image != null)
+        {
+            ImageViewerController.Present(_imageView.Image);
+        }
     }
 
     public void Update(int index, ChatMessage message, ChatView chatView, IMauiContext mauiContext)
@@ -219,12 +258,37 @@ internal class OwnImageMessageCell : UICollectionViewCell
                     File.WriteAllBytes(tempFile, message.BinaryContent);
                 }
 
-                _imageView.Image = UIImage.FromFile(tempFile);
+                var image = UIImage.FromFile(tempFile);
+                _imageView.Image = image;
                 _imageView.Hidden = false;
+                ApplyImageAspect(image);
             }
             else
             {
+                _imageView.Image = null;
                 _imageView.Hidden = true;
+                ApplyImageAspect(null);
+            }
+
+            // Optional caption under the image (from TextContent).
+            if (!string.IsNullOrEmpty(message.TextContent))
+            {
+                _captionLabel.Hidden = false;
+                _captionLabel.Text = message.TextContent;
+                _captionLabel.TextColor = chatView.OwnMessageTextColor.ToPlatform();
+                _captionLabel.Font = UIFont.SystemFontOfSize((nfloat)chatView.MessageFontSize);
+
+                _imageBottomToBubble.Active = false;
+                _imageBottomToCaption.Active = true;
+                _captionBottomToBubble.Active = true;
+            }
+            else
+            {
+                _captionLabel.Hidden = true;
+                _captionLabel.Text = null;
+                _imageBottomToCaption.Active = false;
+                _captionBottomToBubble.Active = false;
+                _imageBottomToBubble.Active = true;
             }
 
             if (message.IsRepliedMessage && message.ReplyToMessage != null)
@@ -311,6 +375,28 @@ internal class OwnImageMessageCell : UICollectionViewCell
         }
     }
     
+    // Pins the image view's height to its width by the image's aspect ratio so the bubble
+    // sizes to the picture instead of the raw pixel dimensions. Priority is just below the
+    // required max-height cap, so very tall images letterbox within the cap rather than conflict.
+    private void ApplyImageAspect(UIImage image)
+    {
+        if (_imageAspectConstraint != null)
+        {
+            _imageAspectConstraint.Active = false;
+            _imageAspectConstraint = null;
+        }
+
+        if (image == null || image.Size.Width <= 0 || image.Size.Height <= 0)
+        {
+            return;
+        }
+
+        var ratio = (nfloat)(image.Size.Height / image.Size.Width);
+        _imageAspectConstraint = _imageView.HeightAnchor.ConstraintEqualTo(_imageView.WidthAnchor, multiplier: ratio);
+        _imageAspectConstraint.Priority = (float)UILayoutPriority.Required - 1;
+        _imageAspectConstraint.Active = true;
+    }
+
     private void LongPressHandler(UILongPressGestureRecognizer recognizer)
     {
         if (recognizer.State == UIGestureRecognizerState.Began)

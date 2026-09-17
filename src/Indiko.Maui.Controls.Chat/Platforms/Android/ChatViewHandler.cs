@@ -11,10 +11,14 @@ using Microsoft.Maui.Platform;
 
 namespace Indiko.Maui.Controls.Chat.Platforms.Android;
 
-public class ChatViewHandler : ViewHandler<ChatView, RecyclerView>
+public class ChatViewHandler : ViewHandler<ChatView, FrameLayout>
 {
     private ChatMessageAdapter _adapter;
     private WeakReference<ChatView> _weakChatView;
+
+    private RecyclerView _recyclerView;
+    private ScrollToBottomButton _fab;
+    private int _unreadCount;
 
     private BlurOverlayView _blurOverlay;
     private FrameLayout _messagePopupContainer;
@@ -25,6 +29,15 @@ public class ChatViewHandler : ViewHandler<ChatView, RecyclerView>
     public static IPropertyMapper<ChatView, ChatViewHandler> PropertyMapper = new PropertyMapper<ChatView, ChatViewHandler>(ViewHandler.ViewMapper)
     {
         [nameof(ChatView.Messages)] = MapProperties,
+        [nameof(ChatView.ShowScrollToBottomButton)] = MapFab,
+        [nameof(ChatView.ScrollToBottomButtonBackgroundColor)] = MapFab,
+        [nameof(ChatView.ScrollToBottomButtonIconColor)] = MapFab,
+        [nameof(ChatView.ScrollToBottomButtonSize)] = MapFab,
+        [nameof(ChatView.ScrollToBottomButtonMargin)] = MapFab,
+        [nameof(ChatView.ShowScrollToBottomBadge)] = MapFab,
+        [nameof(ChatView.ScrollToBottomBadgeBackgroundColor)] = MapFab,
+        [nameof(ChatView.ScrollToBottomBadgeTextColor)] = MapFab,
+        [nameof(ChatView.ScrollToBottomBadgeFontSize)] = MapFab,
         [nameof(ChatView.OwnMessageBackgroundColor)] = MapProperties,
         [nameof(ChatView.OtherMessageBackgroundColor)] = MapProperties,
         [nameof(ChatView.DateTextColor)] = MapProperties,
@@ -62,11 +75,11 @@ public class ChatViewHandler : ViewHandler<ChatView, RecyclerView>
     {
     }
 
-    protected override RecyclerView CreatePlatformView()
+    protected override FrameLayout CreatePlatformView()
     {
         var recyclerView = new RecyclerView(Context)
         {
-            LayoutParameters = new RecyclerView.LayoutParams(
+            LayoutParameters = new FrameLayout.LayoutParams(
                 AViews.ViewGroup.LayoutParams.MatchParent,
                 AViews.ViewGroup.LayoutParams.MatchParent)
         };
@@ -80,11 +93,12 @@ public class ChatViewHandler : ViewHandler<ChatView, RecyclerView>
         recyclerView.AddOnScrollListener(new OnScrollListener(
            onScrolled: (args) =>
              {
-                VirtualView?.ScrolledCommand?.Execute(args); 
+                VirtualView?.ScrolledCommand?.Execute(args);
+                UpdateFab();
              },
             onScrolledToTop: () =>
             {
-                VirtualView?.LoadMoreMessagesCommand?.Execute(null); 
+                VirtualView?.LoadMoreMessagesCommand?.Execute(null);
             },
             onScrolledToBottom: () =>
             {
@@ -92,8 +106,32 @@ public class ChatViewHandler : ViewHandler<ChatView, RecyclerView>
             }
             ));
 
+        // Swipe a row to the right to reply.
+        new ItemTouchHelper(new ReplySwipeCallback(VirtualView, recyclerView)).AttachToRecyclerView(recyclerView);
+
+        _recyclerView = recyclerView;
         RenderMessages(recyclerView, MauiContext);
-        return recyclerView;
+
+        // Host the list and the floating scroll-to-bottom button in a fill-width container so the
+        // button stays pinned to the bottom-trailing corner while the list scrolls underneath it.
+        var container = new ChatOverlayContainer(Context)
+        {
+            LayoutParameters = new AViews.ViewGroup.LayoutParams(
+                AViews.ViewGroup.LayoutParams.MatchParent,
+                AViews.ViewGroup.LayoutParams.MatchParent)
+        };
+        container.SetClipChildren(false);
+        container.SetClipToPadding(false);
+        container.AddView(recyclerView);
+
+        _fab = new ScrollToBottomButton(Context) { Visibility = AViews.ViewStates.Gone };
+        _fab.Click += (s, e) => OnFabTapped();
+        container.AddView(_fab);
+        ApplyFabStyle();
+
+        VirtualView.RepliedMessageJumpRequested += OnJumpToRepliedMessage;
+
+        return container;
     }
 
     private static void MapCommands(ChatViewHandler handler, ChatView view, object? args)
@@ -103,7 +141,13 @@ public class ChatViewHandler : ViewHandler<ChatView, RecyclerView>
 
     private static void MapProperties(ChatViewHandler handler, ChatView chatView)
     {
-        handler.RenderMessages(handler.PlatformView, handler.MauiContext);
+        handler.RenderMessages(handler._recyclerView, handler.MauiContext);
+    }
+
+    private static void MapFab(ChatViewHandler handler, ChatView chatView)
+    {
+        handler.ApplyFabStyle();
+        handler.UpdateFab();
     }
 
     private void RenderMessages(RecyclerView recyclerView, IMauiContext mauiContext)
@@ -132,50 +176,48 @@ public class ChatViewHandler : ViewHandler<ChatView, RecyclerView>
         // Create a weak reference to the ChatView
         _weakChatView = new WeakReference<ChatView>(VirtualView);
 
-        // Listen for changes in the Messages collection using a weak event reference
+        // RenderMessages runs once per mapped property at init, so unsubscribe first to keep a
+        // single subscription — otherwise each collection change is handled N times (which would,
+        // for example, multiply the unread-count badge).
+        VirtualView.Messages.CollectionChanged -= OnMessagesCollectionChanged;
         VirtualView.Messages.CollectionChanged += OnMessagesCollectionChanged;
     }
 
     private void OnMessagesCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
     {
-        if (_weakChatView.TryGetTarget(out var chatView))
+        if (!_weakChatView.TryGetTarget(out var chatView))
+            return;
+
+        // Always marshal adapter mutations to the next frame. RecyclerView throws
+        // IllegalStateException if the adapter is notified while it is laying out, scrolling
+        // or dispatching a scroll callback — which is exactly what happens when LoadMore fires
+        // from dispatchOnScrolled (during layout) and the consumer prepends messages.
+        PlatformView.Post(() => ApplyCollectionChange(chatView, args));
+    }
+
+    private void ApplyCollectionChange(ChatView chatView, NotifyCollectionChangedEventArgs args)
+    {
+        // The adapter reads the live Messages list for its item count, so granular notifications
+        // can race ahead of the data when several changes arrive in one frame (e.g. repeated
+        // LoadMore prepends), producing "Inconsistency detected" crashes. A full refresh always
+        // reconciles the count with the views and is robust against that.
+        _adapter.NotifyDataSetChanged();
+
+        // A message was appended at the end (newest).
+        if (args.Action == NotifyCollectionChangedAction.Add &&
+            args.NewStartingIndex >= chatView.Messages.Count - (args.NewItems?.Count ?? 1))
         {
-            switch (args.Action)
+            if (IsNearBottom())
             {
-                case NotifyCollectionChangedAction.Add:
-
-                    foreach (var item in args.NewItems)
-                    {
-                        var index = chatView.Messages.IndexOf((ChatMessage)item);
-                        _adapter.NotifyItemInserted(index);
-                    }
-                    break;
-                case NotifyCollectionChangedAction.Remove:
-                    foreach (var item in args.OldItems)
-                    {
-                        var index = args.OldStartingIndex;
-                        _adapter.NotifyItemRemoved(index);
-                    }
-                    break;
-                case NotifyCollectionChangedAction.Replace:
-                    foreach (var item in args.NewItems)
-                    {
-                        var index = chatView.Messages.IndexOf((ChatMessage)item);
-                        _adapter.NotifyItemChanged(index);
-                    }
-                    break;
-                case NotifyCollectionChangedAction.Move:
-                    _adapter.NotifyItemMoved(args.OldStartingIndex, args.NewStartingIndex);
-                    break;
-                case NotifyCollectionChangedAction.Reset:
-                    _adapter.NotifyDataSetChanged();
-                    break;
+                // Follow the conversation when the user is already at the bottom.
+                _recyclerView.Post(() => _recyclerView.SmoothScrollToPosition(chatView.Messages.Count - 1));
             }
-
-            // Scroll to the bottom when a new message is added
-            if (args.Action == NotifyCollectionChangedAction.Add)
+            else
             {
-                PlatformView.Post(() => PlatformView.SmoothScrollToPosition(chatView.Messages.Count - 1));
+                // Otherwise keep their position and surface the new message on the FAB badge.
+                _unreadCount += args.NewItems?.Count ?? 1;
+                if (_fab != null) _fab.UnreadCount = _unreadCount;
+                UpdateFab();
             }
         }
     }
@@ -217,13 +259,162 @@ public class ChatViewHandler : ViewHandler<ChatView, RecyclerView>
         DismissContextMenu();
     }
 
-    protected override void DisconnectHandler(RecyclerView platformView)
+    protected override void DisconnectHandler(FrameLayout platformView)
     {
         base.DisconnectHandler(platformView);
         if (_weakChatView.TryGetTarget(out var chatView))
         {
             chatView.Messages.CollectionChanged -= OnMessagesCollectionChanged;
+            chatView.RepliedMessageJumpRequested -= OnJumpToRepliedMessage;
         }
+    }
+
+    // Scroll the original message into view and briefly flash it.
+    private void OnJumpToRepliedMessage(ChatMessage original)
+    {
+        if (_recyclerView == null || VirtualView?.Messages == null) return;
+
+        var position = VirtualView.Messages.IndexOf(original);
+        if (position < 0) return;
+
+        var highlight = VirtualView.RepliedMessageHighlightColor;
+        var color = (highlight == null || highlight.Alpha <= 0) ? null : (AGraphics.Color?)highlight.ToPlatform();
+
+        if (_recyclerView.GetLayoutManager() is LinearLayoutManager lm
+            && position >= lm.FindFirstCompletelyVisibleItemPosition()
+            && position <= lm.FindLastCompletelyVisibleItemPosition())
+        {
+            // Already fully on screen — no scroll needed, flash right away.
+            if (color != null) FlashRow(position, color.Value);
+            return;
+        }
+
+        _recyclerView.SmoothScrollToPosition(position);
+
+        if (color == null) return;
+
+        // Holders are recycled mid-scroll, so wait until the list settles, then flash the row.
+        _recyclerView.AddOnScrollListener(new IdleFlashListener(position, color.Value, FlashRow));
+    }
+
+    private void FlashRow(int position, AGraphics.Color color)
+    {
+        var view = _recyclerView?.FindViewHolderForAdapterPosition(position)?.ItemView;
+        if (view == null) return;
+
+        var overlay = new ColorDrawable(color);
+        view.Foreground = overlay;
+
+        // Hold the highlight, then fade it out with timed steps. Done with PostDelayed rather than
+        // a ValueAnimator so it still works when the device's animator duration scale is 0 (which
+        // is common on emulators and would otherwise make the flash vanish instantly). The alpha
+        // here is the drawable's 0-255 modulator over the configured color's own alpha.
+        void Fade(int alpha)
+        {
+            if (view.Handle == IntPtr.Zero) return;
+            if (alpha <= 0)
+            {
+                view.Foreground = null;
+                return;
+            }
+            overlay.SetAlpha(alpha);
+            view.PostDelayed(() => Fade(alpha - 32), 40);
+        }
+        view.PostDelayed(() => Fade(255), 650);
+    }
+
+    // Fires the flash once after a programmatic smooth-scroll has settled, then detaches itself.
+    private sealed class IdleFlashListener : RecyclerView.OnScrollListener
+    {
+        private readonly int _position;
+        private readonly AGraphics.Color _color;
+        private readonly Action<int, AGraphics.Color> _flash;
+
+        public IdleFlashListener(int position, AGraphics.Color color, Action<int, AGraphics.Color> flash)
+        {
+            _position = position;
+            _color = color;
+            _flash = flash;
+        }
+
+        public override void OnScrollStateChanged(RecyclerView recyclerView, int newState)
+        {
+            if (newState != RecyclerView.ScrollStateIdle) return;
+            recyclerView.RemoveOnScrollListener(this);
+            _flash(_position, _color);
+        }
+    }
+
+    // ---- Scroll-to-bottom button ----------------------------------------------------------------
+
+    private void ApplyFabStyle()
+    {
+        if (_fab == null || VirtualView == null) return;
+
+        var density = Context.Resources.DisplayMetrics.Density;
+        var sizePx = (int)(VirtualView.ScrollToBottomButtonSize * density);
+        var marginPx = (int)(VirtualView.ScrollToBottomButtonMargin * density);
+
+        var lp = new FrameLayout.LayoutParams(sizePx, sizePx)
+        {
+            Gravity = GravityFlags.Bottom | GravityFlags.End,
+        };
+        lp.SetMargins(marginPx, marginPx, marginPx, marginPx);
+        _fab.LayoutParameters = lp;
+
+        _fab.ApplyStyle(
+            VirtualView.ScrollToBottomButtonBackgroundColor.ToPlatform().ToArgb(),
+            VirtualView.ScrollToBottomButtonIconColor.ToPlatform().ToArgb(),
+            VirtualView.ScrollToBottomBadgeBackgroundColor.ToPlatform().ToArgb(),
+            VirtualView.ScrollToBottomBadgeTextColor.ToPlatform().ToArgb(),
+            (float)VirtualView.ScrollToBottomBadgeFontSize,
+            VirtualView.ShowScrollToBottomBadge);
+    }
+
+    // Toggle FAB visibility based on scroll position; reset the unread badge once back at the bottom.
+    private void UpdateFab()
+    {
+        if (_fab == null || VirtualView == null) return;
+
+        var nearBottom = IsNearBottom();
+        if (nearBottom && _unreadCount != 0)
+        {
+            _unreadCount = 0;
+            _fab.UnreadCount = 0;
+        }
+
+        var shouldShow = VirtualView.ShowScrollToBottomButton
+            && (VirtualView.Messages?.Count ?? 0) > 0
+            && !nearBottom;
+
+        _fab.Visibility = shouldShow ? AViews.ViewStates.Visible : AViews.ViewStates.Gone;
+    }
+
+    private void OnFabTapped()
+    {
+        _unreadCount = 0;
+        if (_fab != null)
+        {
+            _fab.UnreadCount = 0;
+            _fab.Visibility = AViews.ViewStates.Gone;
+        }
+
+        var count = VirtualView?.Messages?.Count ?? 0;
+        if (count > 0)
+            _recyclerView?.SmoothScrollToPosition(count - 1);
+    }
+
+    // True when the last message is (almost) fully visible — i.e. the user is at the bottom.
+    private bool IsNearBottom()
+    {
+        if (_recyclerView?.GetLayoutManager() is not LinearLayoutManager lm)
+            return true;
+
+        var itemCount = lm.ItemCount;
+        if (itemCount == 0) return true;
+
+        return lm.FindLastCompletelyVisibleItemPosition() >= itemCount - 1
+            || lm.FindLastVisibleItemPosition() >= itemCount - 1;
     }
 
     public void ShowContextMenu(ChatMessage message, AViews.View anchorView)

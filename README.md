@@ -1,14 +1,14 @@
 # ChatView Control for MAUI.NET
 
-The `ChatView` control is a highly customizable chat interface for MAUI.NET applications. It supports various features such as displaying messages, handling user interactions, managing replies, emoji reactions, avatars, and system messages. The control is optimized for native performance using platform-specific components like `RecyclerView` on Android and `UICollectionView` on iOS.
+The `ChatView` control is a highly customizable chat interface for MAUI.NET applications. It supports various features such as displaying messages, handling user interactions, managing replies, emoji reactions, avatars, and system messages. The control is optimized for native performance using platform-specific components like `RecyclerView` on Android, `UICollectionView` on iOS and a virtualized `ListView` on Windows (WinUI 3).
 
 ![Indiko.Maui.Controls.Chat](nuget.png)
 
 ## Screenshots
 
-| Android | iOS                |
-|--------------|----------------------------|
-| ![chatview_android](https://github.com/user-attachments/assets/5a45c70a-49fa-451a-b044-0c4c9fa8b49b) | ![chatview_ios](https://github.com/user-attachments/assets/e62c0f75-7dfd-41d2-9ffb-4141556187fa) |
+| Android | iOS | Windows |
+|--------------|----------------------------|----------------|
+| ![chatview_android](https://github.com/user-attachments/assets/5a45c70a-49fa-451a-b044-0c4c9fa8b49b) | ![chatview_ios](https://github.com/user-attachments/assets/e62c0f75-7dfd-41d2-9ffb-4141556187fa) | supported — full feature parity (WinUI 3 `ListView`) |
 
 ## Build Status
 ![ci](https://github.com/0xc3u/Indiko.Maui.Controls.Chat/actions/workflows/symanticrelease.yml/badge.svg)
@@ -46,28 +46,395 @@ builder.UseChatView();
 
 ## Features
 
-- **Message Display**: Renders text, image, video, and system messages.
+- **Message Display**: Renders text, image, video, audio (voice note), system, and date-separator messages.
+- **Voice Notes**: Audio messages render as a play/pause button, a tap-to-seek waveform, and an elapsed/total duration label, with native playback on all platforms.
+- **Media Bubbles**: Images and videos are sized to the content's aspect ratio (capped) so a photo never blows up the bubble.
+- **Media Captions**: Image and video messages can carry a text caption (the message's `TextContent`), shown under the media in the same bubble.
+- **Tap-to-Play Video**: Videos show a blurred first-frame poster with a play button; nothing auto-plays while scrolling. Tapping play opens the video **full screen** with native controls (play/pause + seek bar) by default — set `OpenVideoFullScreen="False"` to play inline in the bubble instead.
+- **Full-Screen Image Viewer**: Tapping an image opens a full-screen viewer with pinch-to-zoom, pan and double-tap zoom. `MessageTapped` still fires; set `OpenImageFullScreen="False"` to handle the tap yourself.
 - **Reply Support**: Reply-to-message functionality with previews of the original message.
+- **Tap-to-Jump Reply**: Tapping a message's reply preview scrolls to the original message it replies to and briefly highlights it. Toggle with `EnableJumpToRepliedMessage`; set the flash color with `RepliedMessageHighlightColor` (or `Transparent` to disable it); `RepliedMessageTappedCommand` notifies your view model with the original message.
+- **Swipe-to-Reply**: Swipe a bubble to the right to start a reply. It raises the **same** event as the context menu's "Reply" item — `LongPressedCommand` fires with a `ContextAction` (`Name == "reply"`, `Message ==` the swiped message) — so you implement reply logic once for both gestures. The row springs back (haptic on iOS, clamped slide on Android); on Windows the swipe reveals a Reply button (native `SwipeControl`) which you tap. Toggle with `EnableSwipeToReply`; the action name is configurable via `SwipeReplyActionName`.
 - **Emoji Reactions**: Allows emoji reactions with reaction counts and participant details.
-- **Avatars**: Displays sender avatars with customizable appearance.
-- **Dynamic Separator**: Shows a customizable "New Messages" separator.
+- **Avatars**: Displays sender avatars (image or initials) with customizable appearance.
+- **Sender Names (group chats)**: Shows `SenderName` above incoming bubbles, de-duplicated for consecutive messages from the same sender. Toggle with `ShowSenderName`; style with `SenderNameTextColor` / `SenderNameFontSize`.
+- **Clickable Links**: URLs, phone numbers and email addresses in text messages are detected and tappable (browser / dialer / mail). Toggle with `DetectLinks`; style with `LinkTextColor`. Long-press-to-react still works.
+- **Link Previews**: A text message can carry a `LinkPreview` (thumbnail + title + description + site) that renders as an unfurl card under the text; tapping it opens the URL. The control renders only — your app fetches the metadata (keeping the no-networking design) and supplies the thumbnail as bytes. Toggle with `EnableLinkPreview`; style the card via the `LinkPreview*` properties; `LinkPreviewTappedCommand` lets you handle the tap yourself.
+- **Date Separators & "New Messages" Separator**: Group messages by day and highlight where unread messages begin.
 - **Customizable Styling**: Flexible styling for message backgrounds, text colors, fonts, and more.
 - **Commands and Events**: Handles user interactions like taps, emoji reactions, and scrolls.
-- **Scrollable Chat**: Supports smooth scrolling, including scroll-to-last-message and scroll-to-first-new-message.
-- **Load More Messages**: Supports dynamic loading of older messages via a bound command.
-- **Native Performance**: Uses `RecyclerView` on Android and `UICollectionView` on iOS for smooth performance.
-- **Long Press Gesture**: Displays a configured context menu for chat message actions.
+- **Smart Scrolling**: On iOS the list is rendered with an inverted `UICollectionView`, so the newest message rests at the bottom with no animated jump on open; on Windows the virtualized `ListView` pins the viewport to the newest message (`ItemsUpdatingScrollMode`) and follows it when a message arrives while you're near the bottom; supports scroll-to-last-message and scroll-to-first-new-message.
+- **Scroll-to-Bottom Button**: A floating button appears when the user scrolls away from the newest message; tapping it jumps back to the bottom. An optional badge counts messages that arrive while scrolled up. Fully styleable — toggle with `ShowScrollToBottomButton`; style with `ScrollToBottomButtonBackgroundColor`, `ScrollToBottomButtonIconColor`, `ScrollToBottomButtonSize`, `ScrollToBottomButtonMargin`; the badge with `ShowScrollToBottomBadge`, `ScrollToBottomBadgeBackgroundColor`, `ScrollToBottomBadgeTextColor`, `ScrollToBottomBadgeFontSize`.
+- **Load More Messages**: Supports dynamic loading of older messages via a bound command; prepended messages keep the viewport stable.
+- **Native Performance**: Uses `RecyclerView` on Android, `UICollectionView` on iOS and a virtualized `ListView` on Windows for smooth performance.
+- **Long Press Gesture**: Displays a configured context menu (emoji reactions + actions) on any message — text, image, video and voice note. On Windows, long-press with touch (`Holding`) **or** right-click both open the menu.
+- **Optional Composer (`ChatInputView`)**: A separate, fully styleable input control — auto-growing entry, attachments, emoji picker, press-and-hold to record voice notes, reply banner and media preview. Input-only: it raises `SendCommand` with a `ChatComposeResult` so your app stays in charge of persistence/sending. See [Optional message composer](#optional-message-composer-chatinputview).
+
+---
+
+## Requirements
+
+- .NET 10 (`net10.0-android`, `net10.0-ios`, `net10.0-windows10.0.19041.0`)
+- Minimum OS: Android 12 (API 31)+ / iOS 14.2+ / Windows 10 (2004)+ or Windows 11
 
 ---
 
 ## Supported Message Types
 
-| Message Type | Description                |
-|--------------|----------------------------|
-| Text         | Standard text messages.    |
-| Image        | Image-based messages.      |
-| Video        | Video messages.            |
-| System       | System-generated messages. |
+| Message Type | Description                                                                 |
+|--------------|-----------------------------------------------------------------------------|
+| `Text`       | Standard text messages.                                                     |
+| `Image`      | Image messages (PNG/JPEG bytes in `BinaryContent`); aspect-sized bubble.    |
+| `Video`      | Video messages (bytes in `BinaryContent`); blurred poster + tap-to-play.     |
+| `Audio`      | Voice notes (bytes in `BinaryContent`) with play/pause, waveform, duration. |
+| `System`     | System-generated / service messages.                                        |
+| `Date`       | Day separator row (usually inserted by your app between date groups).        |
+
+---
+
+## Feature Guide
+
+Every feature with a short example. All snippets assume `ChatMessages` is an
+`ObservableRangeCollection<ChatMessage>` bound to `ChatView.Messages`. The
+[sample app](samples/) exercises all of these.
+
+> **Tip:** the control is render-only — it has no composer, networking or persistence.
+> You build messages in your app and add them to the bound collection.
+
+### Setup
+
+```csharp
+// MauiProgram.cs
+builder.UseChatView();
+```
+
+```xml
+xmlns:idk="clr-namespace:Indiko.Maui.Controls.Chat;assembly=Indiko.Maui.Controls.Chat"
+
+<idk:ChatView Messages="{Binding ChatMessages}" />
+```
+
+### Binding & updating messages
+
+```csharp
+public ObservableRangeCollection<ChatMessage> ChatMessages { get; } = new();
+
+ChatMessages.Add(message);              // single (newest)
+ChatMessages.AddRange(initialHistory);  // bulk, one notification
+ChatMessages.InsertRange(0, olderPage); // prepend older messages (load-more)
+```
+
+### Text, image, video & voice-note messages
+
+```csharp
+// Text
+new ChatMessage { MessageType = MessageType.Text, TextContent = "Hi!", IsOwnMessage = true, Timestamp = DateTime.Now };
+
+// Image (optional caption via TextContent)
+new ChatMessage { MessageType = MessageType.Image, BinaryContent = jpegBytes, TextContent = "from the trail" };
+
+// Video (blurred poster + tap-to-play; full screen by default)
+new ChatMessage { MessageType = MessageType.Video, BinaryContent = mp4Bytes };
+
+// Voice note (play/pause + waveform + duration)
+new ChatMessage { MessageType = MessageType.Audio, BinaryContent = wavBytes, AudioDuration = TimeSpan.FromSeconds(4) };
+```
+
+### System & date-separator messages
+
+```csharp
+new ChatMessage { MessageType = MessageType.System, TextContent = "Messages are end-to-end encrypted" };
+new ChatMessage { MessageType = MessageType.Date, Timestamp = day, TextContent = day.ToString("dddd, MMMM d, yyyy") };
+```
+
+### Avatars & sender names (group chats)
+
+```csharp
+msg.SenderAvatar = avatarPngBytes;   // image avatar, or…
+msg.SenderInitials = "AB";           // …initials fallback
+msg.SenderName = "Alex Berg";        // shown above incoming bubbles, de-duplicated per run
+```
+
+```xml
+<idk:ChatView ShowSenderName="True" SenderNameTextColor="MediumPurple" SenderNameFontSize="12"
+              AvatarSize="36" AvatarBackgroundColor="Indigo" AvatarTextColor="White" />
+```
+
+### Emoji reactions
+
+```csharp
+msg.Reactions.Add(new ChatMessageReaction { Emoji = "👍", Count = 3, ParticipantIds = ["u1", "u2", "u3"] });
+```
+
+```xml
+<idk:ChatView EmojiReactionFontSize="14" EmojiReactionTextColor="Indigo"
+              EmojiReactionTappedCommand="{Binding ReactionTappedCommand}" />
+```
+
+### Replies, swipe-to-reply & tap-to-jump
+
+```csharp
+// Render a reply preview inside a bubble
+msg.ReplyToMessage = new RepliedMessage
+{
+    MessageId   = original.MessageId,
+    SenderId    = "Alex Berg",
+    TextPreview = RepliedMessage.GenerateTextPreview(original.TextContent)
+};
+```
+
+```xml
+<idk:ChatView EnableSwipeToReply="True"
+              EnableJumpToRepliedMessage="True"
+              RepliedMessageHighlightColor="#80FFD54F"
+              LongPressedCommand="{Binding LongPressedCommand}" />
+```
+
+Swiping a bubble **and** the context menu's "Reply" item raise the same event, so you handle reply once:
+
+```csharp
+[RelayCommand]
+void LongPressed(ContextAction action)
+{
+    if (action.Name == "reply")
+        StartReplyTo(action.Message); // your composer sets the next message's ReplyToMessage
+}
+```
+
+Tapping a reply preview scrolls to (and flashes) the original; `RepliedMessageTappedCommand` also fires with that message.
+
+### Link previews (URL unfurl cards)
+
+```csharp
+// Your app fetches the metadata + thumbnail bytes; the control only renders the card.
+msg.LinkPreview = new LinkPreview
+{
+    Url = "https://learn.microsoft.com/dotnet/maui/",
+    SiteName = "learn.microsoft.com",
+    Title = ".NET MAUI documentation",
+    Description = "Build cross-platform native apps from one C# codebase.",
+    ImageBytes = thumbnailBytes
+};
+```
+
+```xml
+<idk:ChatView EnableLinkPreview="True"
+              LinkPreviewBackgroundColor="#F2F2F2"
+              LinkPreviewTitleColor="Black"
+              LinkPreviewSiteNameColor="RoyalBlue"
+              LinkPreviewTappedCommand="{Binding LinkPreviewTappedCommand}" />
+```
+
+### Clickable links (URLs / phone / email)
+
+```xml
+<idk:ChatView DetectLinks="True" LinkTextColor="RoyalBlue" />
+```
+
+### Delivery & read state (with custom icons)
+
+```csharp
+msg.DeliveryState = MessageDeliveryState.Read; // Sent | Delivered | Read
+msg.ReadState     = MessageReadState.New;       // New | Unread | Read
+```
+
+```xml
+<idk:ChatView SendIcon="send.png" DeliveredIcon="check.png" ReadIcon="read.png" />
+```
+
+### "New messages" separator
+
+```xml
+<idk:ChatView ShowNewMessagesSeperator="True"
+              NewMessagesSeperatorText="New Messages"
+              NewMessagesSeperatorTextColor="Indigo"
+              ScrollToFirstNewMessage="True" />
+```
+
+### Load more (infinite scroll up)
+
+```xml
+<idk:ChatView LoadMoreMessagesCommand="{Binding LoadOlderCommand}" />
+```
+
+```csharp
+[RelayCommand]
+void LoadOlder() => ChatMessages.InsertRange(0, await GetOlderPageAsync()); // viewport stays stable
+```
+
+### Scroll-to-bottom button + unread badge
+
+```xml
+<idk:ChatView ShowScrollToBottomButton="True"
+              ScrollToBottomButtonBackgroundColor="{StaticResource Primary}"
+              ScrollToBottomButtonIconColor="White"
+              ScrollToBottomButtonSize="46"
+              ShowScrollToBottomBadge="True"
+              ScrollToBottomBadgeBackgroundColor="Red"
+              ScrollToBottomBadgeTextColor="White" />
+```
+
+The button appears while scrolled up; the badge counts messages that arrive meanwhile. Tapping it returns to the newest message and clears the badge.
+
+### Full-screen media
+
+```xml
+<!-- defaults: both true. Set false to keep media inline / handle the tap yourself. -->
+<idk:ChatView OpenImageFullScreen="True" OpenVideoFullScreen="True" />
+```
+
+### Context menu (long press) — actions + reactions
+
+```csharp
+chatView.ContextMenuItems =
+[
+    new() { Name = "Copy",  Tag = "copy" },
+    new() { Name = "Reply", Tag = "reply" },
+    new() { Name = "Delete", Tag = "delete", IsDestructive = true },
+];
+chatView.EmojiReactions = ["👍", "❤️", "😂", "🔥"];
+```
+
+```csharp
+[RelayCommand]
+void LongPressed(ContextAction action)
+{
+    switch (action.Name)
+    {
+        case "react":  var reaction = (ChatMessageReaction)action.AdditionalData; /* add to message */ break;
+        case "copy":   Clipboard.SetTextAsync(action.Message.TextContent); break;
+        case "reply":  StartReplyTo(action.Message); break;
+        case "delete": ChatMessages.Remove(action.Message); break;
+    }
+}
+```
+
+```xml
+<idk:ChatView EnableContextMenu="True"
+              ContextMenuBackgroundColor="White" ContextMenuTextColor="Gray"
+              ContextMenuDestructiveTextColor="Red" ContextMenuReactionFontSize="18" />
+```
+
+---
+
+## Optional message composer (`ChatInputView`)
+
+`ChatView` is render-only and ships no input box, so you can build your own. For convenience the
+library also includes an **optional**, fully styleable composer — `ChatInputView` — that you place
+below the `ChatView`. It provides an auto-growing text entry, attachments via a built-in action sheet
+(**photo / video / camera**), an emoji picker, **press-and-hold to record voice notes** (built-in),
+a reply banner and a selected-media preview.
+
+Like everything else it is **input-only**: it never persists or sends. On send it raises
+`SendCommand` with a `ChatComposeResult`; your app builds the `ChatMessage` (persisting / sending as
+it sees fit) and adds it to the bound collection.
+
+> **Recording a voice note (WhatsApp-style):** the mic shows when the entry is empty.
+> **Press and hold** to record (live waveform + timer), **release** to send, **slide left** to cancel,
+> or **slide up to lock** for hands-free recording — then use the trash / send buttons in the bar.
+> Recordings shorter than ~0.8 s are discarded (so an accidental tap sends nothing).
+
+```xml
+<Grid RowDefinitions="*, Auto">
+    <idk:ChatView Grid.Row="0" Messages="{Binding ChatMessages}" />
+
+    <idk:ChatInputView Grid.Row="1"
+        Placeholder="Type a message..."
+        AccentColor="{StaticResource Primary}"
+        EntryBackgroundColor="#F0F0F0"
+        EnableAttachments="True"
+        EnableVoiceRecording="True"
+        EnableEmojiPicker="True"
+        ReplyingTo="{Binding ReplyingTo, Mode=TwoWay}"
+        SendCommand="{Binding SendComposedCommand}" />
+</Grid>
+```
+
+```csharp
+[RelayCommand]
+void SendComposed(ChatComposeResult result)
+{
+    if (result is null || result.IsEmpty) return;
+
+    ChatMessages.Add(new ChatMessage
+    {
+        TextContent    = result.Text,
+        BinaryContent  = result.MediaBytes,
+        MessageType    = result.MediaType ?? MessageType.Text, // Image / Video / Audio / Text
+        AudioDuration  = result.AudioDuration,
+        IsOwnMessage   = true,
+        Timestamp      = DateTime.Now,
+        MessageId      = Guid.NewGuid().ToString(),
+        ReplyToMessage = result.ReplyingTo is null ? null : new RepliedMessage
+        {
+            MessageId   = result.ReplyingTo.MessageId,
+            SenderId    = result.ReplyingTo.SenderName,
+            TextPreview = RepliedMessage.GenerateTextPreview(result.ReplyingTo.TextContent)
+        }
+    });
+}
+```
+
+Binding `ReplyingTo` two-way connects the composer to the swipe / context-menu **reply** flow: when
+the user starts a reply, set `ReplyingTo` on your VM and the composer shows a reply banner; it clears
+it on send (or when the user taps ✕).
+
+**Editing a message:** set `EditingMessage` (two-way) to put the composer into edit mode — it prefills
+the text and shows an "Editing message" banner. On send, `ChatComposeResult.IsEdit` is `true` and
+`EditingMessage` carries the message; update that message's text instead of adding a new one:
+
+```csharp
+[RelayCommand]
+void SendComposed(ChatComposeResult r)
+{
+    if (r.IsEdit)
+    {
+        var i = ChatMessages.IndexOf(r.EditingMessage);
+        if (i >= 0) { r.EditingMessage.TextContent = r.Text; ChatMessages[i] = r.EditingMessage; } // raises Replace → cell re-renders
+        return;
+    }
+    // …otherwise build + add a new ChatMessage…
+}
+```
+
+**Customization** — colors, font sizes, feature toggles and **icons** are all bindable. Icons accept
+any `ImageSource` (PNG/SVG/`FontImageSource`) and fall back to built-in glyphs when unset:
+
+```xml
+<idk:ChatInputView AccentColor="Indigo" TextColor="Black" PlaceholderColor="Gray"
+                   EntryBackgroundColor="#EFEFEF" InputFontSize="16" IconFontSize="18"
+                   ReplyBarBackgroundColor="#ECECEC" ReplyBarTextColor="Black">
+    <idk:ChatInputView.SendIcon>
+        <FontImageSource Glyph="{x:Static utils:FontAwesome.Paperplane}"
+                         FontFamily="{x:Static utils:FontAwesome.FONTNAME}" Color="Indigo" Size="20" />
+    </idk:ChatInputView.SendIcon>
+</idk:ChatInputView>
+```
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `Text` | "" | Two-way composer text. |
+| `Placeholder` | "Type a message…" | Entry placeholder. |
+| `SendCommand` | – | Raised with a `ChatComposeResult` on send. |
+| `ClearOnSend` | true | Clear text/media/reply after `SendCommand`. |
+| `ReplyingTo` | null | Two-way; shows the reply banner when set. |
+| `EditingMessage` | null | Two-way; edit mode — prefills text + shows the editing banner. |
+| `SelectedMedia` | null | Two-way attached media bytes (preview shown). |
+| `EnableAttachments` / `EnableVoiceRecording` / `EnableEmojiPicker` | true | Toggle each feature. |
+| `EnableCamera` | true | Show "Take Photo" (camera capture) in the attachment sheet. |
+| `AttachmentSheetLabels` | built-in | Localize the sheet: [title, cancel, photo, video, camera]. |
+| `EmojiList` | built-in set | Emojis shown in the picker. |
+| `AccentColor` | RoyalBlue | Tint for icons + reply accent. |
+| `TextColor` / `PlaceholderColor` / `EntryBackgroundColor` | Black / Gray / #F0F0F0 | Entry styling. |
+| `ReplyBarBackgroundColor` / `ReplyBarTextColor` | #ECECEC / Black | Reply banner styling. |
+| `InputFontSize` / `IconFontSize` | 16 / 18 | Text and glyph-icon sizes. |
+| `SendIcon` / `AttachIcon` / `MicIcon` / `EmojiIcon` | built-in glyphs | Custom `ImageSource` icons. |
+
+> **Permissions (built-in attachments & recording):** add `RECORD_AUDIO` to the Android manifest,
+> `NSMicrophoneUsageDescription` + `NSPhotoLibraryUsageDescription` to the iOS `Info.plist`, and the
+> `microphone` device capability to the Windows `Package.appxmanifest`. Prefer to
+> handle media/recording yourself? Set `EnableAttachments`/`EnableVoiceRecording` to `False` and add
+> your own buttons that set `SelectedMedia` / call your `SendCommand`.
 
 ---
 
@@ -82,18 +449,23 @@ public class ChatMessage
     public string MessageId { get; set; }
     public DateTime Timestamp { get; set; }
     public string TextContent { get; set; }
-    public byte[] BinaryContent { get; set; }
+    public byte[] BinaryContent { get; set; }          // image / video / audio payload
     public bool IsOwnMessage { get; set; }
     public string SenderId { get; set; }
     public byte[] SenderAvatar { get; set; }
     public string SenderInitials { get; set; }
+    public string SenderName { get; set; }        // shown above incoming bubbles in group chats
     public MessageType MessageType { get; set; }
     public MessageReadState ReadState { get; set; }
     public MessageDeliveryState DeliveryState { get; set; }
     public bool IsRepliedMessage => ReplyToMessage != null;
     public RepliedMessage ReplyToMessage { get; set; }
     public List<ChatMessageReaction> Reactions { get; set; } = [];
-    public bool IsDateSeperator { get; set; }
+
+    // Audio (voice note) — both optional.
+    public TimeSpan? AudioDuration { get; set; }       // shown while idle; derived from the file if null
+    public float[] AudioWaveform { get; set; }         // normalized 0..1 samples; a stable
+                                                       // pseudo-waveform is generated when null
 }
 ```
 
@@ -124,6 +496,37 @@ public class RepliedMessage
         if (string.IsNullOrEmpty(text)) return string.Empty;
         return text.Length > maxLength ? text[..maxLength] + "..." : text;
     }
+}
+```
+
+### `LinkPreview`
+Data for a link-preview ("unfurl") card under a text message. Your app fetches the URL's metadata and supplies it; the control only renders it.
+
+```csharp
+public class LinkPreview
+{
+    public string Url { get; set; }          // opened when the card is tapped
+    public string Title { get; set; }        // e.g. og:title
+    public string Description { get; set; }  // e.g. og:description
+    public string SiteName { get; set; }     // e.g. "github.com"
+    public byte[] ImageBytes { get; set; }   // optional thumbnail bytes
+}
+```
+
+### `ChatComposeResult`
+The payload raised by `ChatInputView.SendCommand`. Your app turns it into a `ChatMessage`.
+
+```csharp
+public class ChatComposeResult
+{
+    public string Text { get; set; }
+    public byte[] MediaBytes { get; set; }       // attached media or recorded audio
+    public MessageType? MediaType { get; set; }  // Image / Video / Audio, or null for text
+    public TimeSpan? AudioDuration { get; set; } // set for recorded voice notes
+    public ChatMessage ReplyingTo { get; set; }  // reply target, if any
+    public ChatMessage EditingMessage { get; set; } // set in edit mode — update this message
+    public bool IsEdit { get; }                  // true when EditingMessage is set
+    public bool IsEmpty { get; }                 // true when there's nothing to send
 }
 ```
 
@@ -167,7 +570,9 @@ public class ContextAction
 - `Text`
 - `Image`
 - `Video`
+- `Audio`
 - `System`
+- `Date`
 
 ---
 
@@ -181,7 +586,9 @@ public class ContextAction
 | `EmojiReactionTappedCommand`     | Triggered when an emoji reaction is tapped.                   |
 | `LoadMoreMessagesCommand`        | Invoked when more messages need to be loaded.                 |
 | `ScrolledToLastMessageCommand`   | Triggered when scrolled to the last message.                  |
-| `LongPressedCommand`             | Triggered when a message is long-pressed to show the context menu. |
+| `LongPressedCommand`             | Triggered by a context-menu action **and** by swipe-to-reply; receives a `ContextAction` (`Name`, `Message`). Swipe sends `Name == "reply"`. |
+| `RepliedMessageTappedCommand`    | Triggered when a reply preview is tapped; passes the original `ChatMessage` it refers to. |
+| `LinkPreviewTappedCommand`       | Triggered when a link-preview card is tapped; passes the `LinkPreview`. When unset, the card opens its `Url`. |
 
 ---
 
@@ -218,14 +625,77 @@ public class ContextAction
 | `ContextMenuDividerHeight`       | 1                  | Height of the context menu divider.              |
 | `ContextMenuFontSize`            | 14                 | Font size for the context menu.                  |
 | `ContextMenuReactionFontSize`    | 18                 | Font size for reaction items in the context menu.|
+| `ShowScrollToBottomButton`       | true               | Shows the floating scroll-to-bottom button when scrolled up. |
+| `ScrollToBottomButtonBackgroundColor` | White         | Fill color of the scroll-to-bottom button.       |
+| `ScrollToBottomButtonIconColor`  | Black              | Color of the chevron icon.                       |
+| `ScrollToBottomButtonSize`       | 44                 | Diameter of the scroll-to-bottom button.         |
+| `ScrollToBottomButtonMargin`     | 16                 | Spacing from the bottom/trailing edges.          |
+| `ShowScrollToBottomBadge`        | true               | Shows the unread-count badge on the button.      |
+| `ScrollToBottomBadgeBackgroundColor` | Red            | Fill color of the unread-count badge.            |
+| `ScrollToBottomBadgeTextColor`   | White              | Text color of the unread-count badge.            |
+| `ScrollToBottomBadgeFontSize`    | 12                 | Font size of the unread-count badge.             |
+| `EnableJumpToRepliedMessage`     | true               | Tapping a reply preview scrolls to the original message. |
+| `RepliedMessageHighlightColor`   | translucent amber  | Color flashed over the original message on jump (Transparent disables it). |
+| `EnableLinkPreview`              | true               | Render the link-preview card for text messages that carry a `LinkPreview`. |
+| `LinkPreviewBackgroundColor`     | #F2F2F2            | Fill color of the link-preview card.             |
+| `LinkPreviewTitleColor`          | Black              | Color of the card title.                         |
+| `LinkPreviewTitleFontSize`       | 14                 | Font size of the card title.                     |
+| `LinkPreviewDescriptionColor`    | Gray               | Color of the card description.                    |
+| `LinkPreviewDescriptionFontSize` | 12                 | Font size of the card description.               |
+| `LinkPreviewSiteNameColor`       | RoyalBlue          | Color of the card site/domain label.             |
+| `LinkPreviewSiteNameFontSize`    | 11                 | Font size of the card site/domain label.         |
 
 ---
 
 ## Usage
 
-> **Platform-Specific Note:** The platform-specific code for iOS and Android uses a caching mechanism for images and video-based messages. The binary content of such messages is stored in the device's cache folder for optimized performance and memory management.
+> **Platform-Specific Note:** The platform-specific code for iOS and Android uses a caching mechanism for images and video-based messages. The binary content of such messages is stored in the device's cache folder for optimized performance and memory management. On Windows, media bytes are written to the temp folder keyed by the message id.
 
 > **Note:** The `ChatView` control is solely responsible for rendering different message types. It does not include features like a text input box or a send button. These components need to be implemented by the user in the MAUI.NET app, as demonstrated in the `Indiko.Maui.Controls.Chat.Sample` project.
+
+### Managing the `Messages` Collection
+
+`Messages` is an `ObservableRangeCollection<ChatMessage>` — an `ObservableCollection` with bulk operations so large updates raise a single notification (important for scroll performance):
+
+```csharp
+ChatMessages.Add(message);                 // append a new (newest) message
+ChatMessages.AddRange(newMessages);        // append many at once
+ChatMessages.InsertRange(0, olderMessages);// prepend older messages (infinite-scroll load-more)
+ChatMessages.ReplaceRange(allMessages);    // replace the whole conversation
+```
+
+Use `InsertRange(0, ...)` from your `LoadMoreMessagesCommand` handler to add older history; the control keeps the current viewport stable instead of jumping.
+
+### Sending Images and Voice Notes
+
+Media is passed as raw bytes in `BinaryContent` together with the matching `MessageType`. The control writes the bytes to the platform cache and renders/plays them natively.
+
+```csharp
+// Image
+ChatMessages.Add(new ChatMessage
+{
+    MessageId = Guid.NewGuid().ToString(),
+    Timestamp = DateTime.Now,
+    IsOwnMessage = true,
+    MessageType = MessageType.Image,
+    BinaryContent = imageBytes,            // PNG/JPEG
+    TextContent = "optional caption",      // shown under the image in the same bubble
+});
+
+// Voice note
+ChatMessages.Add(new ChatMessage
+{
+    MessageId = Guid.NewGuid().ToString(),
+    Timestamp = DateTime.Now,
+    IsOwnMessage = true,
+    MessageType = MessageType.Audio,
+    BinaryContent = audioBytes,            // e.g. m4a / mp3 / wav
+    AudioDuration = TimeSpan.FromSeconds(3), // optional; derived from the file if omitted
+    AudioWaveform = samples,               // optional float[] (0..1); a pseudo-waveform is drawn if omitted
+});
+```
+
+The voice-note bubble shows a play/pause button, a tap-to-seek waveform, and the elapsed/total duration. Supply `AudioWaveform` (e.g. amplitudes captured while recording) for an accurate waveform; otherwise the control renders a stable per-message pseudo-waveform.
 
 ### Emoji Reaction Tapped Event Handling Example
 
