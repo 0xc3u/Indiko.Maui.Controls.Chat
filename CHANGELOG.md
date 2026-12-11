@@ -1,3 +1,10 @@
+## [1.8.1](https://github.com/0xc3u/Indiko.Maui.Controls.Chat/compare/v1.8.0...v1.8.1) (2026-12-11)
+
+### Bug Fixes
+
+* **ios:** wrap long system messages, fit cells to the chat width, draw initials avatar ([067292d](https://github.com/0xc3u/Indiko.Maui.Controls.Chat/commit/067292d7c6369482db25e7629011d9c0d9cf1054))
+
+
 # [1.8.0](https://github.com/0xc3u/Indiko.Maui.Controls.Chat/compare/v1.7.0...v1.8.0) (2026-08-15)
 
 
