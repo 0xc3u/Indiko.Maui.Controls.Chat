@@ -22,12 +22,20 @@ public class ChatViewFlowLayout : UICollectionViewFlowLayout
 
     public override void PrepareLayout()
     {
-        base.PrepareLayout();
-
         if (CollectionView?.Bounds.Width > 0)
         {
             _calculatedItemWidth = CollectionView.Bounds.Width - SectionInset.Left - SectionInset.Right;
+
+            // Cells measure themselves at the estimated width. The screen width from the constructor is too
+            // wide for a chat with margins around it: the right side of every cell would be cut off.
+            if (EstimatedItemSize.Width != _calculatedItemWidth)
+            {
+                CellSizingHelper.ClearCache();
+                EstimatedItemSize = new CGSize(_calculatedItemWidth, 80);
+            }
         }
+
+        base.PrepareLayout();
     }
     public override UICollectionViewLayoutAttributes LayoutAttributesForItem(NSIndexPath indexPath)
     {

@@ -54,6 +54,9 @@ public class SystemMessageCell : UICollectionViewCell
             _bubbleView.TopAnchor.ConstraintEqualTo(ContentView.TopAnchor, 10),
             _bubbleView.CenterXAnchor.ConstraintEqualTo(ContentView.CenterXAnchor),
             _bubbleView.BottomAnchor.ConstraintEqualTo(ContentView.BottomAnchor, -10),
+            // Without these the bubble grows past the cell and long texts are cut off instead of wrapping
+            _bubbleView.LeadingAnchor.ConstraintGreaterThanOrEqualTo(ContentView.LeadingAnchor, 10),
+            _bubbleView.TrailingAnchor.ConstraintLessThanOrEqualTo(ContentView.TrailingAnchor, -10),
 
             // System message text
             _systemMessageLabel.TopAnchor.ConstraintEqualTo(_bubbleView.TopAnchor, 10),
