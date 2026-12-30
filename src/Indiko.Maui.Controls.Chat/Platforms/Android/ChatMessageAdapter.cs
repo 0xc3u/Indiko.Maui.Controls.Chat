@@ -802,7 +802,7 @@ public class ChatMessageAdapter : RecyclerView.Adapter
 
                 chatHolder.DeliveryStatusIcon.Visibility = (message.MessageType == MessageType.Date || message.MessageType == MessageType.System) ? ViewStates.Gone : ViewStates.Visible;
                 chatHolder.TimestampTextView.Visibility = (message.MessageType == MessageType.Date || message.MessageType == MessageType.System) ? ViewStates.Gone : ViewStates.Visible;
-                chatHolder.TimestampTextView.Text = message.Timestamp.ToString("HH:mm");
+                chatHolder.TimestampTextView.Text = message.Timestamp.ToString(MessageTimeFormat);
 
                 // Sender name (group chats): first message of a sender run on incoming bubbles.
                 var showSenderName = VirtualView.ShowSenderName
