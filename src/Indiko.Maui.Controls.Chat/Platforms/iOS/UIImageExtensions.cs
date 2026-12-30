@@ -22,22 +22,23 @@ public static class UIImageExtensions
 
     public static UIImage CreateInitialsImage(string initials, nfloat width, nfloat height, UIColor textColor, CGColor backgroundColor)
     {
-        UIGraphics.BeginImageContext(new CGSize(width, height));
+        // Scale 0 = screen scale, so the letters stay sharp
+        UIGraphics.BeginImageContextWithOptions(new CGSize(width, height), false, 0);
         var context = UIGraphics.GetCurrentContext();
-        var path = new CGPath();
-        path.AddArc(width / 2, height / 2, width / 2, 0, (float)(2 * Math.PI), true);
-        context.AddPath(path);
-        context.Clip();
-
 
         context.SetFillColor(backgroundColor);
-        context.FillPath();
+        context.FillEllipseInRect(new CGRect(0, 0, width, height));
 
-        var textFont = UIFont.BoldSystemFontOfSize(width / 3);
-        var textSize = new NSString(initials).GetSizeUsingAttributes(new UIStringAttributes { Font = textFont });
+        var text = new NSString(initials);
+        var attributes = new UIStringAttributes
+        {
+            Font = UIFont.BoldSystemFontOfSize(width / 3),
+            ForegroundColor = textColor
+        };
+        var textSize = text.GetSizeUsingAttributes(attributes);
         var textPoint = new CGPoint((width - textSize.Width) / 2, (height - textSize.Height) / 2);
 
-        initials.DrawString(textPoint, textFont);
+        text.DrawString(textPoint, attributes);
 
         var image = UIGraphics.GetImageFromCurrentImageContext();
         UIGraphics.EndImageContext();
