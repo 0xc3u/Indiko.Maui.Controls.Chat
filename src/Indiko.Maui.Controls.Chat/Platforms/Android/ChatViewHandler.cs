@@ -46,6 +46,7 @@ public class ChatViewHandler : ViewHandler<ChatView, FrameLayout>
         [nameof(ChatView.MessageSpacing)] = MapProperties,
         [nameof(ChatView.DateTextFontSize)] = MapProperties,
         [nameof(ChatView.MessageTimeFontSize)] = MapProperties,
+        [nameof(ChatView.MessageTimeFormat)] = MapProperties,
         [nameof(ChatView.NewMessagesSeperatorFontSize)] = MapProperties,
         [nameof(ChatView.ShowNewMessagesSeperator)] = MapProperties,
         [nameof(ChatView.NewMessagesSeperatorTextColor)] = MapProperties,

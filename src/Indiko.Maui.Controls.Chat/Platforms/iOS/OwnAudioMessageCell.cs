@@ -294,7 +294,7 @@ internal class OwnAudioMessageCell : UICollectionViewCell
 
             _timeLabel.Font = UIFont.SystemFontOfSize((nfloat)chatView.MessageTimeFontSize);
             _timeLabel.TextColor = chatView.MessageTimeTextColor.ToPlatform();
-            _timeLabel.Text = message.Timestamp.ToString("HH:mm");
+            _timeLabel.Text = message.Timestamp.ToString(chatView.MessageTimeFormat);
 
             _reactionsStackView.UpdateReactions(message.Reactions, chatView);
 

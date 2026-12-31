@@ -109,7 +109,7 @@ public class ChatContextMenuView : UIView
             var label = new UILabel
             {
                 Text = emoji,
-                Font = UIFont.SystemFontOfSize((float)_chatView.ContextMenuReactionFontSize),
+                Font = UIFont.SystemFontOfSize((nfloat)_chatView.ContextMenuReactionFontSize),
                 UserInteractionEnabled = true
             };
             var emojiTap = new UITapGestureRecognizer(() => AddReaction(emoji));

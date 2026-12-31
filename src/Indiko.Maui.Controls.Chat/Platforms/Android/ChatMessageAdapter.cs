@@ -1,4 +1,4 @@
-﻿using Android.Content;
+using Android.Content;
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Views;
@@ -30,6 +30,7 @@ public class ChatMessageAdapter : RecyclerView.Adapter
     public double MessageFontSize { get; }
     public Color MessageTimeTextColor { get; }
     public double MessageTimeFontSize { get; }
+    public string MessageTimeFormat { get; }
     public Color DateTextColor { get; }
     public double DateTextFontSize { get; }
     public Color NewMessagesSeperatorTextColor { get; }
@@ -72,6 +73,7 @@ public class ChatMessageAdapter : RecyclerView.Adapter
         MessageTimeTextColor = VirtualView.MessageTimeTextColor;
         DateTextFontSize = VirtualView.DateTextFontSize;
         MessageTimeFontSize = VirtualView.MessageTimeFontSize;
+        MessageTimeFormat = VirtualView.MessageTimeFormat;
         MessageFontSize = VirtualView.MessageFontSize;
         NewMessagesSeperatorFontSize = VirtualView.NewMessagesSeperatorFontSize;
         NewMessagesSeperatorTextColor = VirtualView.NewMessagesSeperatorTextColor;
@@ -800,7 +802,7 @@ public class ChatMessageAdapter : RecyclerView.Adapter
 
                 chatHolder.DeliveryStatusIcon.Visibility = (message.MessageType == MessageType.Date || message.MessageType == MessageType.System) ? ViewStates.Gone : ViewStates.Visible;
                 chatHolder.TimestampTextView.Visibility = (message.MessageType == MessageType.Date || message.MessageType == MessageType.System) ? ViewStates.Gone : ViewStates.Visible;
-                chatHolder.TimestampTextView.Text = message.Timestamp.ToString("HH:mm");
+                chatHolder.TimestampTextView.Text = message.Timestamp.ToString(MessageTimeFormat);
 
                 // Sender name (group chats): first message of a sender run on incoming bubbles.
                 var showSenderName = VirtualView.ShowSenderName
